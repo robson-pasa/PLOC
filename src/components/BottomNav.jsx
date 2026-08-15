@@ -10,14 +10,14 @@ const ITEMS = [
 export default function BottomNav({ page, setPage, isAuthed, carrinhoQtd }) {
   function goTo(key) {
     if (key === "conta") {
-      setPage(isAuthed ? "minhasLocacoes" : "login");
+      setPage(isAuthed ? "minhasLocacoes" : "clienteLogin");
       return;
     }
     setPage(key);
   }
 
   function isActive(key) {
-    if (key === "conta") return ["login", "minhasLocacoes"].includes(page);
+    if (key === "conta") return ["clienteLogin", "minhasLocacoes"].includes(page);
     return page === key;
   }
 

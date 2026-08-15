@@ -120,6 +120,8 @@ router.get("/:id", async (req, res) => {
     pesoKg: Number(p.peso_kg),
     volumeM3: Number(p.volume_m3),
     valorDiaria: Number(p.valor_diaria),
+    valorSemanal: p.valor_semanal ? Number(p.valor_semanal) : Number(p.valor_diaria) * 7,
+    valorMensal: p.valor_mensal ? Number(p.valor_mensal) : Number(p.valor_diaria) * 30,
     aceitaEntrega: p.aceita_entrega,
     contratoTexto: p.contrato_texto || "",
     videoPath: p.video_path,
@@ -177,6 +179,8 @@ router.get("/vendedor/:id/editar", requireVendedor, async (req, res) => {
     volumeM3: Number(p.volume_m3),
     quantidadeTotal: p.quantidade_total,
     valorDiaria: Number(p.valor_diaria),
+    valorSemanal: p.valor_semanal ? Number(p.valor_semanal) : "",
+    valorMensal: p.valor_mensal ? Number(p.valor_mensal) : "",
     aceitaEntrega: p.aceita_entrega,
     enderecoRetiradaOverride: p.endereco_retirada_override || "",
     contratoTexto: p.contrato_texto || "",
@@ -194,6 +198,8 @@ const CAMPOS_PRODUTO = {
   volumeM3: "volume_m3",
   quantidadeTotal: "quantidade_total",
   valorDiaria: "valor_diaria",
+  valorSemanal: "valor_semanal",
+  valorMensal: "valor_mensal",
   aceitaEntrega: "aceita_entrega",
   contratoTexto: "contrato_texto",
 };
@@ -205,8 +211,8 @@ router.post("/", requireVendedor, async (req, res) => {
   }
   const now = Date.now();
   const { rows } = await pool.query(
-    `INSERT INTO produtos (vendedor_id, categoria_id, titulo, descricao, peso_kg, volume_m3, quantidade_total, valor_diaria, aceita_entrega, contrato_texto, status, created_at, updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'rascunho',$11,$11) RETURNING id`,
+    `INSERT INTO produtos (vendedor_id, categoria_id, titulo, descricao, peso_kg, volume_m3, quantidade_total, valor_diaria, valor_semanal, valor_mensal, aceita_entrega, contrato_texto, status, created_at, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'rascunho',$13,$13) RETURNING id`,
     [
       req.user.id,
       body.categoriaId,
@@ -216,6 +222,8 @@ router.post("/", requireVendedor, async (req, res) => {
       body.volumeM3,
       body.quantidadeTotal,
       body.valorDiaria,
+      body.valorSemanal || null,
+      body.valorMensal || null,
       body.aceitaEntrega !== false,
       body.contratoTexto || null,
       now,
@@ -234,9 +242,11 @@ router.patch("/:id", requireVendedor, async (req, res) => {
   const body = req.body || {};
   const sets = [];
   const params = [];
+  const OPCIONAIS_NUMERICOS = new Set(["valorSemanal", "valorMensal"]);
   for (const [key, coluna] of Object.entries(CAMPOS_PRODUTO)) {
     if (body[key] !== undefined) {
-      params.push(body[key]);
+      const valor = OPCIONAIS_NUMERICOS.has(key) && body[key] === "" ? null : body[key];
+      params.push(valor);
       sets.push(`${coluna} = $${params.length}`);
     }
   }

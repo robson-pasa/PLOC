@@ -22,6 +22,8 @@ const EMPTY = {
   volumeM3: "",
   quantidadeTotal: 1,
   valorDiaria: "",
+  valorSemanal: "",
+  valorMensal: "",
   aceitaEntrega: true,
   enderecoRetiradaOverride: "",
   contratoTexto: "",
@@ -52,6 +54,8 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
         volumeM3: p.volumeM3,
         quantidadeTotal: p.quantidadeTotal,
         valorDiaria: p.valorDiaria,
+        valorSemanal: p.valorSemanal,
+        valorMensal: p.valorMensal,
         aceitaEntrega: p.aceitaEntrega,
         enderecoRetiradaOverride: p.enderecoRetiradaOverride,
         contratoTexto: p.contratoTexto,
@@ -166,6 +170,32 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
             <input type="number" step="0.01" className={inputClass} value={form.valorDiaria} onChange={(e) => update("valorDiaria", e.target.value)} />
           </Field>
         </div>
+        <div className="grid grid-cols-2 gap-4">
+          <Field label="Valor semanal (R$) — opcional">
+            <input
+              type="number"
+              step="0.01"
+              className={inputClass}
+              value={form.valorSemanal}
+              onChange={(e) => update("valorSemanal", e.target.value)}
+              placeholder={form.valorDiaria ? `Padrão: ${(form.valorDiaria * 7).toFixed(2)}` : ""}
+            />
+          </Field>
+          <Field label="Valor mensal (R$) — opcional">
+            <input
+              type="number"
+              step="0.01"
+              className={inputClass}
+              value={form.valorMensal}
+              onChange={(e) => update("valorMensal", e.target.value)}
+              placeholder={form.valorDiaria ? `Padrão: ${(form.valorDiaria * 30).toFixed(2)}` : ""}
+            />
+          </Field>
+        </div>
+        <p className="text-xs text-ink-muted -mt-2">
+          Deixe em branco pra usar o cálculo automático (diária × 7 ou × 30). Preencha se quiser oferecer um desconto
+          pra quem aluga por mais tempo.
+        </p>
         <label className="flex items-center gap-2 text-sm text-ink">
           <input type="checkbox" checked={form.aceitaEntrega} onChange={(e) => update("aceitaEntrega", e.target.checked)} />
           Faço entrega deste produto (além de retirada no local)

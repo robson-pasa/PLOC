@@ -54,6 +54,8 @@ export async function initDb() {
       volume_m3 NUMERIC(10,3) NOT NULL,
       quantidade_total INTEGER NOT NULL CHECK (quantidade_total >= 0),
       valor_diaria NUMERIC(10,2) NOT NULL,
+      valor_semanal NUMERIC(10,2),
+      valor_mensal NUMERIC(10,2),
       aceita_entrega BOOLEAN NOT NULL DEFAULT true,
       endereco_retirada_override TEXT,
       endereco_lat DOUBLE PRECISION,
@@ -68,6 +70,9 @@ export async function initDb() {
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_produtos_status ON produtos (status);`);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_produtos_vendedor ON produtos (vendedor_id);`);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_produtos_categoria ON produtos (categoria_id);`);
+  // Migração pra bancos já existentes (criados antes desses campos existirem)
+  await pool.query(`ALTER TABLE produtos ADD COLUMN IF NOT EXISTS valor_semanal NUMERIC(10,2);`);
+  await pool.query(`ALTER TABLE produtos ADD COLUMN IF NOT EXISTS valor_mensal NUMERIC(10,2);`);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS produto_fotos (

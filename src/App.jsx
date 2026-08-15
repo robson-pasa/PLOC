@@ -10,6 +10,7 @@ import CheckoutPage from "./pages/cliente/CheckoutPage.jsx";
 import PaymentPage from "./pages/cliente/PaymentPage.jsx";
 import MyRentalsPage from "./pages/cliente/MyRentalsPage.jsx";
 import VendorSignupPage from "./pages/cliente/VendorSignupPage.jsx";
+import ClientLoginPage from "./pages/cliente/ClientLoginPage.jsx";
 
 import LoginPage from "./pages/LoginPage.jsx";
 
@@ -65,6 +66,11 @@ export default function App() {
     setAuth({ role, id });
   }
 
+  function handleClienteLoginStandalone({ role, id }) {
+    setAuth({ role, id });
+    setPage("minhasLocacoes");
+  }
+
   function handleLogout() {
     setToken(null);
     setAuth({ role: null, id: null });
@@ -117,7 +123,14 @@ export default function App() {
       <HomePage setPage={setPage} onOpenProduto={abrirProduto} onOpenCategoria={abrirCategoria} isAuthed={!!auth.role} carrinhoQtd={carrinhoQtd} />
     );
   } else if (page === "minhasLocacoes") {
-    content = auth.role === "cliente" ? <MyRentalsPage /> : <LoginPage onLoggedIn={handleLoggedIn} setPage={setPage} />;
+    content =
+      auth.role === "cliente" ? (
+        <MyRentalsPage />
+      ) : (
+        <ClientLoginPage onLoggedIn={handleClienteLoginStandalone} setPage={setPage} />
+      );
+  } else if (page === "clienteLogin") {
+    content = <ClientLoginPage onLoggedIn={handleClienteLoginStandalone} setPage={setPage} />;
   } else if (page === "vendedorCadastro") {
     content = <VendorSignupPage setPage={setPage} />;
   } else if (page === "login") {

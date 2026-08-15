@@ -82,8 +82,22 @@ export default function ProductDetailPage({ produtoId, onBack, onCarrinhoAtualiz
         <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-secondary-light text-secondary">
           {produto.categoriaNome}
         </span>
-        <h1 className="text-2xl font-extrabold text-ink mt-2 mb-1">{produto.titulo}</h1>
-        <p className="text-2xl font-bold text-accent-dark mb-4">{formatMoney(produto.valorDiaria)} / dia</p>
+        <h1 className="text-2xl font-extrabold text-ink mt-2 mb-4">{produto.titulo}</h1>
+
+        <div className="grid grid-cols-3 gap-2 mb-5">
+          <div className="rounded-xl bg-accent text-white px-3 py-2.5 text-center shadow-pop">
+            <p className="text-[11px] font-semibold uppercase opacity-90">Diária</p>
+            <p className="text-lg font-extrabold leading-tight">{formatMoney(produto.valorDiaria)}</p>
+          </div>
+          <div className="rounded-xl bg-accent-light px-3 py-2.5 text-center">
+            <p className="text-[11px] font-semibold uppercase text-accent-dark opacity-90">Semanal</p>
+            <p className="text-lg font-extrabold leading-tight text-accent-dark">{formatMoney(produto.valorSemanal)}</p>
+          </div>
+          <div className="rounded-xl bg-accent-light px-3 py-2.5 text-center">
+            <p className="text-[11px] font-semibold uppercase text-accent-dark opacity-90">Mensal</p>
+            <p className="text-lg font-extrabold leading-tight text-accent-dark">{formatMoney(produto.valorMensal)}</p>
+          </div>
+        </div>
 
         {produto.descricao && <p className="text-ink mb-4 whitespace-pre-line">{produto.descricao}</p>}
 

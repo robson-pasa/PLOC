@@ -53,10 +53,20 @@ export default function Header({ page, setPage, role, isAuthed, onLogout, carrin
           )}
 
           <button
-            onClick={() => setPage(isAuthed ? (role === "cliente" ? "minhasLocacoes" : role === "admin" ? "adminVendedores" : "vendedorDashboard") : "login")}
+            onClick={() =>
+              setPage(
+                isAuthed
+                  ? role === "cliente"
+                    ? "minhasLocacoes"
+                    : role === "admin"
+                    ? "adminVendedores"
+                    : "vendedorDashboard"
+                  : "clienteLogin"
+              )
+            }
             title="Minha conta"
             className={`p-2 rounded-full transition ${
-              ["login", "minhasLocacoes", "adminVendedores", "vendedorDashboard"].includes(page)
+              ["clienteLogin", "login", "minhasLocacoes", "adminVendedores", "vendedorDashboard"].includes(page)
                 ? "bg-accent text-white shadow-pop"
                 : "text-white/80 hover:text-white hover:bg-white/10"
             }`}
