@@ -33,7 +33,7 @@ export default function ProductDetailPage({ produtoId, onBack, onCarrinhoAtualiz
     } catch (err) {
       if (err.message === "VENDEDOR_DIFERENTE") {
         const trocar = window.confirm(
-          "Seu carrinho tem itens de outro vendedor. O carrinho só pode ter um vendedor por vez — deseja esvaziar e adicionar este item?"
+          "Seu carrinho tem itens de outro fornecedor. O carrinho só pode ter um fornecedor por vez — deseja esvaziar e adicionar este item?"
         );
         if (trocar) {
           localStorage.removeItem("ploc_carrinho");
@@ -98,7 +98,7 @@ export default function ProductDetailPage({ produtoId, onBack, onCarrinhoAtualiz
             <MapPin size={16} /> {produto.vendedorNome} — {produto.enderecoRetirada}
           </p>
           <p className="flex items-center gap-1.5 col-span-2">
-            <Truck size={16} /> {produto.aceitaEntrega ? "Este vendedor faz entrega" : "Somente retirada no local"}
+            <Truck size={16} /> {produto.aceitaEntrega ? "Este fornecedor faz entrega" : "Somente retirada no local"}
           </p>
         </div>
 

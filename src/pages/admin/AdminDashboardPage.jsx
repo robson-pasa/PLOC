@@ -6,7 +6,7 @@ import AdminSettingsPage from "./AdminSettingsPage.jsx";
 import AdminDamagesPage from "./AdminDamagesPage.jsx";
 
 const TABS = [
-  { key: "vendedores", label: "Vendedores" },
+  { key: "vendedores", label: "Fornecedores" },
   { key: "categorias", label: "Categorias" },
   { key: "relatorio", label: "Relatório" },
   { key: "config", label: "Comissão e frete" },

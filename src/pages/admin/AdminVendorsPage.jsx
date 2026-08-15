@@ -33,7 +33,7 @@ export default function AdminVendorsPage() {
 
   return (
     <div>
-      <h2 className="text-lg font-bold text-ink mb-4">Vendedores pendentes ({pendentes.length})</h2>
+      <h2 className="text-lg font-bold text-ink mb-4">Fornecedores pendentes ({pendentes.length})</h2>
       <div className="space-y-2 mb-8">
         {pendentes.length === 0 && <p className="text-ink-muted text-sm">Nenhum cadastro pendente.</p>}
         {pendentes.map((v) => (
@@ -55,7 +55,7 @@ export default function AdminVendorsPage() {
         ))}
       </div>
 
-      <h2 className="text-lg font-bold text-ink mb-4">Todos os vendedores</h2>
+      <h2 className="text-lg font-bold text-ink mb-4">Todos os fornecedores</h2>
       {loading ? (
         <p className="text-ink-muted">Carregando...</p>
       ) : (

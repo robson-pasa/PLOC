@@ -30,7 +30,7 @@ export default function CartPage({ carrinho, onCarrinhoAtualizado, setPage }) {
   return (
     <div className="max-w-2xl mx-auto px-4 py-8 pb-24">
       <h1 className="text-2xl font-bold text-ink mb-1">Carrinho</h1>
-      <p className="text-sm text-ink-muted mb-6">Vendedor: {carrinho.vendedorNome}</p>
+      <p className="text-sm text-ink-muted mb-6">Fornecedor: {carrinho.vendedorNome}</p>
 
       <div className="space-y-3 mb-6">
         {carrinho.itens.map((item) => (

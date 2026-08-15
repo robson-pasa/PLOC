@@ -49,7 +49,7 @@ export default function AdminDamagesPage() {
       </div>
 
       <div>
-        <h2 className="text-lg font-bold text-ink mb-4">Repasses aos vendedores</h2>
+        <h2 className="text-lg font-bold text-ink mb-4">Repasses aos fornecedores</h2>
         {repasses.length === 0 ? (
           <p className="text-ink-muted text-sm">Nenhum repasse ainda.</p>
         ) : (

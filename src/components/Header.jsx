@@ -1,11 +1,13 @@
-import { Package, ShoppingCart, User, LogOut } from "lucide-react";
+import { ShoppingCart, User, LogOut } from "lucide-react";
 
 export default function Header({ page, setPage, role, isAuthed, onLogout, carrinhoQtd }) {
   return (
     <header className="sticky top-0 z-40 bg-bg/95 backdrop-blur border-b border-border">
       <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-4">
         <button onClick={() => setPage("home")} className="flex items-center gap-2 font-extrabold text-ink text-lg shrink-0">
-          <Package className="text-accent" size={26} />
+          <span className="bg-accent rounded-lg p-1.5 flex items-center justify-center">
+            <img src="/logo.gif" alt="PLOC" className="h-6 w-auto" />
+          </span>
           PLOC
         </button>
 
@@ -24,7 +26,7 @@ export default function Header({ page, setPage, role, isAuthed, onLogout, carrin
               page === "vendedorCadastro" ? "bg-accent-light text-accent-dark" : "text-ink-muted hover:text-ink"
             }`}
           >
-            Seja um vendedor
+            Seja um fornecedor
           </button>
         </nav>
 

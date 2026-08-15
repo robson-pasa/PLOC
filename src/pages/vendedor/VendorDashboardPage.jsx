@@ -14,7 +14,7 @@ export default function VendorDashboardPage({ vendedorId, onEditarProduto, onNov
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-8">
-      <h1 className="text-2xl font-bold text-ink mb-4">Painel do vendedor</h1>
+      <h1 className="text-2xl font-bold text-ink mb-4">Painel do fornecedor</h1>
 
       <div className="flex gap-1 mb-6 border-b border-border">
         {TABS.map((t) => (

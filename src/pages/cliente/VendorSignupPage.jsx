@@ -65,7 +65,7 @@ export default function VendorSignupPage({ setPage }) {
 
   return (
     <div className="max-w-lg mx-auto px-4 py-10">
-      <h1 className="text-2xl font-bold text-ink mb-1">Seja um vendedor</h1>
+      <h1 className="text-2xl font-bold text-ink mb-1">Seja um fornecedor</h1>
       <p className="text-ink-muted mb-6">Cadastre-se para anunciar seus produtos para locação.</p>
 
       <form onSubmit={submit} className="space-y-4">

@@ -46,7 +46,7 @@ export default function AdminRentalsReportPage() {
             <thead>
               <tr className="text-left text-ink-muted border-b border-border">
                 <th className="py-2 pr-3">Produto</th>
-                <th className="py-2 pr-3">Vendedor</th>
+                <th className="py-2 pr-3">Fornecedor</th>
                 <th className="py-2 pr-3">Cliente</th>
                 <th className="py-2 pr-3">Valor</th>
                 <th className="py-2 pr-3">Status</th>

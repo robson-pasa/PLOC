@@ -4,14 +4,13 @@ export default {
   theme: {
     extend: {
       colors: {
-        bg: "#F5F6F5",
+        bg: "#F4F6F8",
         surface: "#FFFFFF",
-        ink: { DEFAULT: "#1E2321", muted: "#6B716E" },
-        border: "#E4E7E5",
-        accent: { DEFAULT: "#1F8A5F", dark: "#166B49", light: "#DEF2E7" },
-        secondary: { DEFAULT: "#2A5C8A", light: "#E2EDF6" },
+        ink: { DEFAULT: "#1B2430", muted: "#66707D" },
+        border: "#E1E6EC",
+        accent: { DEFAULT: "#16305A", dark: "#0F2340", light: "#E1E8F2" },
+        secondary: { DEFAULT: "#3A6EA5", light: "#E4EEF8" },
         danger: { DEFAULT: "#B3402F", light: "#F7E4E0" },
-        whatsapp: "#25D366",
       },
     },
   },

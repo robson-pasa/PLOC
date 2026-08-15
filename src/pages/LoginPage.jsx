@@ -30,7 +30,7 @@ export default function LoginPage({ onLoggedIn, setPage }) {
         <LogIn className="text-accent" size={24} />
         Entrar
       </h1>
-      <p className="text-ink-muted mb-6 text-sm">Área do vendedor e do administrador.</p>
+      <p className="text-ink-muted mb-6 text-sm">Área do fornecedor e do administrador.</p>
       <form onSubmit={submit} className="space-y-4">
         <label className="block">
           <span className="block text-sm font-semibold text-ink mb-1">Email</span>

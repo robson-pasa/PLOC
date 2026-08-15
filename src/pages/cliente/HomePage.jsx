@@ -33,7 +33,7 @@ export default function HomePage({ setPage, onOpenProduto, isAuthed, carrinhoQtd
             onClick={() => setPage("vendedorCadastro")}
             className="inline-flex items-center gap-2 border border-accent text-accent-dark font-bold px-6 py-3 rounded-full"
           >
-            Seja um vendedor
+            Seja um fornecedor
           </button>
         </div>
       </div>
