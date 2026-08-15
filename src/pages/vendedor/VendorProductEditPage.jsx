@@ -1,0 +1,233 @@
+import { useEffect, useState } from "react";
+import { ArrowLeft, UploadCloud, Star, X, Video } from "lucide-react";
+import { apiJson } from "../../api.js";
+
+const inputClass =
+  "w-full rounded-lg border border-border bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent";
+
+function Field({ label, children }) {
+  return (
+    <label className="block">
+      <span className="block text-sm font-semibold text-ink mb-1">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+const EMPTY = {
+  titulo: "",
+  descricao: "",
+  categoriaId: "",
+  pesoKg: "",
+  volumeM3: "",
+  quantidadeTotal: 1,
+  valorDiaria: "",
+  aceitaEntrega: true,
+  enderecoRetiradaOverride: "",
+  contratoTexto: "",
+};
+
+export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
+  const [id, setId] = useState(produtoId);
+  const [form, setForm] = useState(EMPTY);
+  const [categorias, setCategorias] = useState([]);
+  const [fotos, setFotos] = useState([]);
+  const [videoPath, setVideoPath] = useState(null);
+  const [status, setStatus] = useState("rascunho");
+  const [erro, setErro] = useState("");
+  const [salvando, setSalvando] = useState(false);
+
+  useEffect(() => {
+    apiJson("/categorias").then(setCategorias).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!id) return;
+    apiJson(`/produtos/vendedor/${id}/editar`).then((p) => {
+      setForm({
+        titulo: p.titulo,
+        descricao: p.descricao,
+        categoriaId: p.categoriaId,
+        pesoKg: p.pesoKg,
+        volumeM3: p.volumeM3,
+        quantidadeTotal: p.quantidadeTotal,
+        valorDiaria: p.valorDiaria,
+        aceitaEntrega: p.aceitaEntrega,
+        enderecoRetiradaOverride: p.enderecoRetiradaOverride,
+        contratoTexto: p.contratoTexto,
+      });
+      setFotos(p.fotos);
+      setVideoPath(p.videoPath);
+      setStatus(p.status);
+    });
+  }, [id]);
+
+  function update(field, value) {
+    setForm((f) => ({ ...f, [field]: value }));
+  }
+
+  async function salvar() {
+    setErro("");
+    setSalvando(true);
+    try {
+      if (!id) {
+        const { id: novoId } = await apiJson("/produtos", { method: "POST", body: JSON.stringify(form), headers: { "Content-Type": "application/json" } });
+        setId(novoId);
+        onSalvo?.();
+      } else {
+        await apiJson(`/produtos/${id}`, { method: "PATCH", body: JSON.stringify(form), headers: { "Content-Type": "application/json" } });
+      }
+    } catch (err) {
+      setErro(err.message || "Não foi possível salvar.");
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  async function enviarFotos(files) {
+    if (!id) {
+      setErro("Salve os dados básicos do produto antes de enviar fotos.");
+      return;
+    }
+    const formData = new FormData();
+    Array.from(files).forEach((f) => formData.append("fotos", f));
+    try {
+      const novas = await apiJson(`/produtos/${id}/fotos`, { method: "POST", body: formData });
+      setFotos((f) => [...f, ...novas]);
+    } catch (err) {
+      setErro(err.message);
+    }
+  }
+
+  async function removerFoto(fotoId) {
+    await apiJson(`/produtos/${id}/fotos/${fotoId}`, { method: "DELETE" });
+    setFotos((f) => f.filter((foto) => foto.id !== fotoId));
+  }
+
+  async function enviarVideo(file) {
+    const formData = new FormData();
+    formData.append("video", file);
+    try {
+      const { videoPath: novoPath } = await apiJson(`/produtos/${id}/video`, { method: "POST", body: formData });
+      setVideoPath(novoPath);
+    } catch (err) {
+      setErro(err.message);
+    }
+  }
+
+  async function publicar() {
+    setErro("");
+    try {
+      await apiJson(`/produtos/${id}/publicar`, { method: "POST" });
+      setStatus("publicado");
+      onSalvo?.();
+    } catch (err) {
+      setErro(err.message);
+    }
+  }
+
+  return (
+    <div className="max-w-2xl mx-auto px-4 py-8 pb-16">
+      <button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-muted hover:text-ink mb-4">
+        <ArrowLeft size={16} />
+        Voltar
+      </button>
+
+      <h1 className="text-2xl font-bold text-ink mb-6">{id ? "Editar produto" : "Novo produto"}</h1>
+
+      <div className="space-y-4">
+        <Field label="Título">
+          <input className={inputClass} value={form.titulo} onChange={(e) => update("titulo", e.target.value)} />
+        </Field>
+        <Field label="Descrição">
+          <textarea rows={3} className={inputClass} value={form.descricao} onChange={(e) => update("descricao", e.target.value)} />
+        </Field>
+        <Field label="Categoria">
+          <select className={inputClass} value={form.categoriaId} onChange={(e) => update("categoriaId", e.target.value)}>
+            <option value="">Selecione...</option>
+            {categorias.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.nome}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <div className="grid grid-cols-2 gap-4">
+          <Field label="Peso (kg)">
+            <input type="number" step="0.1" className={inputClass} value={form.pesoKg} onChange={(e) => update("pesoKg", e.target.value)} />
+          </Field>
+          <Field label="Volume (m³)">
+            <input type="number" step="0.01" className={inputClass} value={form.volumeM3} onChange={(e) => update("volumeM3", e.target.value)} />
+          </Field>
+          <Field label="Quantidade em estoque">
+            <input type="number" min={1} className={inputClass} value={form.quantidadeTotal} onChange={(e) => update("quantidadeTotal", e.target.value)} />
+          </Field>
+          <Field label="Valor da diária (R$)">
+            <input type="number" step="0.01" className={inputClass} value={form.valorDiaria} onChange={(e) => update("valorDiaria", e.target.value)} />
+          </Field>
+        </div>
+        <label className="flex items-center gap-2 text-sm text-ink">
+          <input type="checkbox" checked={form.aceitaEntrega} onChange={(e) => update("aceitaEntrega", e.target.checked)} />
+          Faço entrega deste produto (além de retirada no local)
+        </label>
+        <Field label="Endereço de retirada específico deste produto (opcional)">
+          <input
+            className={inputClass}
+            value={form.enderecoRetiradaOverride}
+            onChange={(e) => update("enderecoRetiradaOverride", e.target.value)}
+            placeholder="Deixe em branco para usar o endereço do seu cadastro"
+          />
+        </Field>
+        <Field label="Contrato de locação deste produto">
+          <textarea rows={5} className={inputClass} value={form.contratoTexto} onChange={(e) => update("contratoTexto", e.target.value)} />
+        </Field>
+
+        {erro && <p className="text-sm text-danger">{erro}</p>}
+
+        <button onClick={salvar} disabled={salvando} className="w-full bg-accent text-white font-bold py-3 rounded-full disabled:opacity-50">
+          {salvando ? "Salvando..." : "Salvar"}
+        </button>
+      </div>
+
+      {id && (
+        <>
+          <hr className="border-border my-6" />
+          <h2 className="text-lg font-bold text-ink mb-2">Fotos ({fotos.length}/10 — mínimo 3 para publicar)</h2>
+          <div className="grid grid-cols-3 gap-2 mb-3">
+            {fotos.map((f) => (
+              <div key={f.id} className="relative aspect-square rounded-lg overflow-hidden bg-accent-light">
+                <img src={`/api/uploads/${f.path}`} alt="" className="w-full h-full object-cover" />
+                {f.capa && <Star className="absolute top-1 left-1 text-accent fill-accent" size={16} />}
+                <button
+                  onClick={() => removerFoto(f.id)}
+                  className="absolute top-1 right-1 bg-surface/90 rounded-full p-1 text-danger"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+          <label className="inline-flex items-center gap-1.5 text-sm font-semibold px-3 py-2 rounded-lg border border-border text-ink cursor-pointer">
+            <UploadCloud size={16} />
+            Enviar fotos
+            <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => enviarFotos(e.target.files)} />
+          </label>
+
+          <h2 className="text-lg font-bold text-ink mt-6 mb-2">Vídeo (opcional)</h2>
+          {videoPath && <video controls className="w-full rounded-lg mb-2" src={`/api/uploads/${videoPath}`} />}
+          <label className="inline-flex items-center gap-1.5 text-sm font-semibold px-3 py-2 rounded-lg border border-border text-ink cursor-pointer">
+            <Video size={16} />
+            {videoPath ? "Trocar vídeo" : "Enviar vídeo"}
+            <input type="file" accept="video/*" className="hidden" onChange={(e) => e.target.files[0] && enviarVideo(e.target.files[0])} />
+          </label>
+
+          {status !== "publicado" && (
+            <button onClick={publicar} className="w-full mt-6 bg-secondary text-white font-bold py-3 rounded-full">
+              Publicar produto
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,125 @@
+import { Router } from "express";
+import { pool } from "../db.js";
+import { requireAdmin, requireVendedor, requireVendedorDonoOuAdmin } from "../auth.js";
+import { geocodificarEndereco } from "../frete.js";
+
+const router = Router();
+
+router.get("/", async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT id, nome_fantasia FROM vendedores WHERE status = 'aprovado' ORDER BY nome_fantasia`
+  );
+  res.json(rows.map((r) => ({ id: r.id, nomeFantasia: r.nome_fantasia })));
+});
+
+router.get("/admin", requireAdmin, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT id, nome_fantasia, cpf_cnpj, email, telefone, endereco_retirada, chave_pix, status, created_at
+     FROM vendedores ORDER BY CASE status WHEN 'pendente' THEN 0 ELSE 1 END, created_at DESC`
+  );
+  res.json(
+    rows.map((r) => ({
+      id: r.id,
+      nomeFantasia: r.nome_fantasia,
+      cpfCnpj: r.cpf_cnpj,
+      email: r.email,
+      telefone: r.telefone,
+      enderecoRetirada: r.endereco_retirada,
+      chavePix: r.chave_pix,
+      status: r.status,
+      createdAt: Number(r.created_at),
+    }))
+  );
+});
+
+router.get("/me", requireVendedor, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT id, nome_fantasia, cpf_cnpj, email, telefone, endereco_retirada, chave_pix, status
+     FROM vendedores WHERE id = $1`,
+    [req.user.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: "Vendedor não encontrado." });
+  const v = rows[0];
+  res.json({
+    id: v.id,
+    nomeFantasia: v.nome_fantasia,
+    cpfCnpj: v.cpf_cnpj,
+    email: v.email,
+    telefone: v.telefone,
+    enderecoRetirada: v.endereco_retirada,
+    chavePix: v.chave_pix,
+    status: v.status,
+  });
+});
+
+router.get("/:id", async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT id, nome_fantasia, endereco_retirada FROM vendedores WHERE id = $1 AND status = 'aprovado'`,
+    [req.params.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: "Vendedor não encontrado." });
+  const v = rows[0];
+  res.json({ id: v.id, nomeFantasia: v.nome_fantasia, enderecoRetirada: v.endereco_retirada });
+});
+
+router.patch("/:id", requireVendedorDonoOuAdmin, async (req, res) => {
+  const { nomeFantasia, telefone, enderecoRetirada, chavePix } = req.body || {};
+  const sets = [];
+  const params = [];
+
+  if (nomeFantasia !== undefined) {
+    params.push(nomeFantasia);
+    sets.push(`nome_fantasia = $${params.length}`);
+  }
+  if (telefone !== undefined) {
+    params.push(telefone);
+    sets.push(`telefone = $${params.length}`);
+  }
+  if (chavePix !== undefined) {
+    params.push(chavePix);
+    sets.push(`chave_pix = $${params.length}`);
+  }
+  if (enderecoRetirada !== undefined) {
+    params.push(enderecoRetirada);
+    sets.push(`endereco_retirada = $${params.length}`);
+    try {
+      const geo = await geocodificarEndereco(enderecoRetirada);
+      if (geo) {
+        params.push(geo.lat);
+        sets.push(`endereco_lat = $${params.length}`);
+        params.push(geo.lng);
+        sets.push(`endereco_lng = $${params.length}`);
+      }
+    } catch {
+      /* geocodificação best-effort */
+    }
+  }
+
+  if (!sets.length) return res.status(400).json({ error: "Nenhum campo para atualizar." });
+  params.push(Date.now());
+  sets.push(`updated_at = $${params.length}`);
+  params.push(req.params.id);
+
+  const { rows } = await pool.query(
+    `UPDATE vendedores SET ${sets.join(", ")} WHERE id = $${params.length} RETURNING id`,
+    params
+  );
+  if (!rows.length) return res.status(404).json({ error: "Vendedor não encontrado." });
+  res.json({ id: rows[0].id });
+});
+
+async function mudarStatus(req, res, novoStatus) {
+  const { rows } = await pool.query(
+    `UPDATE vendedores SET status = $2, updated_at = $3 WHERE id = $1 RETURNING id, status`,
+    [req.params.id, novoStatus, Date.now()]
+  );
+  if (!rows.length) return res.status(404).json({ error: "Vendedor não encontrado." });
+  res.json(rows[0]);
+}
+
+router.post("/:id/aprovar", requireAdmin, (req, res) => mudarStatus(req, res, "aprovado"));
+router.post("/:id/rejeitar", requireAdmin, (req, res) => mudarStatus(req, res, "rejeitado"));
+router.post("/:id/suspender", requireAdmin, (req, res) => mudarStatus(req, res, "suspenso"));
+router.post("/:id/reativar", requireAdmin, (req, res) => mudarStatus(req, res, "aprovado"));
+
+export default router;

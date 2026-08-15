@@ -1,0 +1,44 @@
+import { Router } from "express";
+import { pool } from "../db.js";
+import { requireAdmin } from "../auth.js";
+
+const router = Router();
+
+function rowToConfig(r) {
+  return {
+    comissaoPercentual: Number(r.comissao_percentual),
+    freteTaxaBase: Number(r.frete_taxa_base),
+    freteTaxaPorKm: Number(r.frete_taxa_por_km),
+    freteTaxaPorKg: Number(r.frete_taxa_por_kg),
+    freteTaxaPorM3: Number(r.frete_taxa_por_m3),
+  };
+}
+
+router.get("/", requireAdmin, async (req, res) => {
+  const { rows } = await pool.query(`SELECT * FROM configuracoes WHERE id = 1`);
+  res.json(rowToConfig(rows[0]));
+});
+
+router.patch("/", requireAdmin, async (req, res) => {
+  const campos = {
+    comissaoPercentual: "comissao_percentual",
+    freteTaxaBase: "frete_taxa_base",
+    freteTaxaPorKm: "frete_taxa_por_km",
+    freteTaxaPorKg: "frete_taxa_por_kg",
+    freteTaxaPorM3: "frete_taxa_por_m3",
+  };
+  const sets = [];
+  const params = [];
+  for (const [key, coluna] of Object.entries(campos)) {
+    if (req.body?.[key] !== undefined) {
+      params.push(req.body[key]);
+      sets.push(`${coluna} = $${params.length}`);
+    }
+  }
+  if (!sets.length) return res.status(400).json({ error: "Nenhum campo para atualizar." });
+  await pool.query(`UPDATE configuracoes SET ${sets.join(", ")} WHERE id = 1`, params);
+  const { rows } = await pool.query(`SELECT * FROM configuracoes WHERE id = 1`);
+  res.json(rowToConfig(rows[0]));
+});
+
+export default router;

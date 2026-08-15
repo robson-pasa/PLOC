@@ -1,0 +1,48 @@
+import "dotenv/config";
+import express from "express";
+import path from "path";
+import { fileURLToPath } from "url";
+import { initDb } from "./db.js";
+import authRoutes from "./routes/auth.js";
+import categoriasRoutes from "./routes/categorias.js";
+import produtosRoutes from "./routes/produtos.js";
+import vendedoresRoutes from "./routes/vendedores.js";
+import freteRoutes from "./routes/frete.js";
+import checkoutRoutes from "./routes/checkout.js";
+import locacoesRoutes from "./routes/locacoes.js";
+import adminConfigRoutes from "./routes/admin-config.js";
+import uploadsRoutes from "./routes/uploads.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const app = express();
+
+app.use(express.json());
+
+app.use("/api/auth", authRoutes);
+app.use("/api/categorias", categoriasRoutes);
+app.use("/api/produtos", produtosRoutes);
+app.use("/api/vendedores", vendedoresRoutes);
+app.use("/api/frete", freteRoutes);
+app.use("/api/checkout", checkoutRoutes);
+app.use("/api/locacoes", locacoesRoutes);
+app.use("/api/admin-config", adminConfigRoutes);
+app.use("/api/uploads", uploadsRoutes);
+
+const distDir = path.join(__dirname, "..", "dist");
+app.use(express.static(distDir));
+app.get(/^(?!\/api\/).*/, (req, res) => {
+  res.sendFile(path.join(distDir, "index.html"));
+});
+
+const PORT = process.env.PORT || 8080;
+
+initDb()
+  .then(() => {
+    app.listen(PORT, () => {
+      console.log(`Servidor rodando na porta ${PORT}`);
+    });
+  })
+  .catch((err) => {
+    console.error("Falha ao inicializar o banco de dados:", err);
+    process.exit(1);
+  });

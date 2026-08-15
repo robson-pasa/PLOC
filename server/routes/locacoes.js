@@ -1,0 +1,263 @@
+import { Router } from "express";
+import { pool } from "../db.js";
+import { requireCliente, requireVendedor, requireAdmin } from "../auth.js";
+import * as pagamento from "../providers/pagamento.js";
+
+const router = Router();
+
+const ITEM_SELECT = `
+  li.id, li.pedido_id, li.produto_id, li.vendedor_id, li.quantidade, li.valor_diaria_aplicada, li.dias,
+  li.data_inicio, li.data_fim, li.status, li.entregue_em, li.devolvido_em,
+  li.dano_reportado, li.dano_descricao, li.dano_valor, li.dano_status,
+  p.titulo AS produto_titulo, pe.tipo_entrega_ida, pe.tipo_entrega_volta, pe.endereco_entrega,
+  pe.valor_total, pe.valor_frete_ida, pe.valor_frete_volta, pe.status AS pedido_status, pe.created_at AS pedido_created_at
+`;
+
+function rowToItem(r) {
+  return {
+    id: r.id,
+    pedidoId: r.pedido_id,
+    produtoId: r.produto_id,
+    produtoTitulo: r.produto_titulo,
+    vendedorId: r.vendedor_id,
+    quantidade: r.quantidade,
+    valorDiariaAplicada: Number(r.valor_diaria_aplicada),
+    dias: r.dias,
+    dataInicio: r.data_inicio ? Number(r.data_inicio) : null,
+    dataFim: r.data_fim ? Number(r.data_fim) : null,
+    status: r.status,
+    entregueEm: r.entregue_em ? Number(r.entregue_em) : null,
+    devolvidoEm: r.devolvido_em ? Number(r.devolvido_em) : null,
+    danoReportado: r.dano_reportado,
+    danoDescricao: r.dano_descricao,
+    danoValor: r.dano_valor ? Number(r.dano_valor) : null,
+    danoStatus: r.dano_status,
+    tipoEntregaIda: r.tipo_entrega_ida,
+    tipoEntregaVolta: r.tipo_entrega_volta,
+    enderecoEntrega: r.endereco_entrega,
+    valorTotal: Number(r.valor_total),
+    valorFreteIda: Number(r.valor_frete_ida),
+    valorFreteVolta: Number(r.valor_frete_volta),
+    pedidoStatus: r.pedido_status,
+    pedidoCriadoEm: Number(r.pedido_created_at),
+  };
+}
+
+// ---------- Cliente ----------
+
+router.get("/minhas", requireCliente, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT ${ITEM_SELECT} FROM locacao_itens li
+     JOIN pedidos pe ON pe.id = li.pedido_id
+     JOIN produtos p ON p.id = li.produto_id
+     WHERE pe.cliente_id = $1 ORDER BY pe.created_at DESC`,
+    [req.user.id]
+  );
+  res.json(rows.map(rowToItem));
+});
+
+router.post("/:id/solicitar-devolucao", requireCliente, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT li.id FROM locacao_itens li JOIN pedidos pe ON pe.id = li.pedido_id
+     WHERE li.id = $1 AND pe.cliente_id = $2 AND li.status = 'em_locacao'`,
+    [req.params.id, req.user.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: "Locação não encontrada ou não está em andamento." });
+  await pool.query(`UPDATE locacao_itens SET status = 'devolucao_solicitada', updated_at = $2 WHERE id = $1`, [
+    req.params.id,
+    Date.now(),
+  ]);
+  res.json({ id: Number(req.params.id), status: "devolucao_solicitada" });
+});
+
+// ---------- Vendedor ----------
+
+router.get("/vendedor", requireVendedor, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT ${ITEM_SELECT} FROM locacao_itens li
+     JOIN pedidos pe ON pe.id = li.pedido_id
+     JOIN produtos p ON p.id = li.produto_id
+     WHERE li.vendedor_id = $1 ORDER BY pe.created_at DESC`,
+    [req.user.id]
+  );
+  res.json(rows.map(rowToItem));
+});
+
+router.post("/:id/confirmar-retirada", requireVendedor, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT li.id, li.dias FROM locacao_itens li
+     WHERE li.id = $1 AND li.vendedor_id = $2 AND li.status = 'pago'`,
+    [req.params.id, req.user.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: "Locação não encontrada ou não está paga." });
+  const now = Date.now();
+  const dataFim = now + rows[0].dias * 24 * 60 * 60 * 1000;
+  await pool.query(
+    `UPDATE locacao_itens SET status = 'em_locacao', data_inicio = $2, data_fim = $3, entregue_em = $2, updated_at = $2 WHERE id = $1`,
+    [req.params.id, now, dataFim]
+  );
+  res.json({ id: Number(req.params.id), status: "em_locacao" });
+});
+
+router.post("/:id/confirmar-devolucao", requireVendedor, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT li.id, li.pedido_id, pe.valor_produtos, pe.valor_frete_ida, pe.valor_frete_volta, pe.comissao_percentual_aplicada
+     FROM locacao_itens li JOIN pedidos pe ON pe.id = li.pedido_id
+     WHERE li.id = $1 AND li.vendedor_id = $2 AND li.status IN ('em_locacao','devolucao_solicitada')`,
+    [req.params.id, req.user.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: "Locação não encontrada ou não pode ser devolvida agora." });
+  const item = rows[0];
+  const now = Date.now();
+
+  await pool.query(`UPDATE locacao_itens SET status = 'devolvido', devolvido_em = $2, updated_at = $2 WHERE id = $1`, [
+    req.params.id,
+    now,
+  ]);
+
+  const valorVendedor =
+    Number(item.valor_produtos) * (1 - Number(item.comissao_percentual_aplicada) / 100) +
+    Number(item.valor_frete_ida) +
+    Number(item.valor_frete_volta);
+
+  await pool.query(
+    `INSERT INTO repasses (vendedor_id, pedido_id, valor, status, created_at) VALUES ($1,$2,$3,'pendente',$4)`,
+    [req.user.id, item.pedido_id, Math.round(valorVendedor * 100) / 100, now]
+  );
+
+  res.json({ id: Number(req.params.id), status: "devolvido" });
+});
+
+router.post("/:id/reportar-dano", requireVendedor, async (req, res) => {
+  const { descricao, valor } = req.body || {};
+  if (!descricao || !valor) return res.status(400).json({ error: "Descreva o dano e informe o valor." });
+  const { rows } = await pool.query(
+    `UPDATE locacao_itens SET dano_reportado = true, dano_descricao = $3, dano_valor = $4, dano_status = 'reportado', updated_at = $5
+     WHERE id = $1 AND vendedor_id = $2 RETURNING id`,
+    [req.params.id, req.user.id, descricao, valor, Date.now()]
+  );
+  if (!rows.length) return res.status(404).json({ error: "Locação não encontrada." });
+  res.json({ id: rows[0].id, danoStatus: "reportado" });
+});
+
+router.get("/vendedor/repasses", requireVendedor, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT id, pedido_id, valor, status, liberado_em, created_at FROM repasses WHERE vendedor_id = $1 ORDER BY created_at DESC`,
+    [req.user.id]
+  );
+  res.json(
+    rows.map((r) => ({
+      id: r.id,
+      pedidoId: r.pedido_id,
+      valor: Number(r.valor),
+      status: r.status,
+      liberadoEm: r.liberado_em ? Number(r.liberado_em) : null,
+      criadoEm: Number(r.created_at),
+    }))
+  );
+});
+
+// ---------- Admin ----------
+
+router.get("/admin/relatorio", requireAdmin, async (req, res) => {
+  const { status, vendedorId } = req.query;
+  const conditions = [];
+  const params = [];
+  if (status) {
+    params.push(status);
+    conditions.push(`li.status = $${params.length}`);
+  }
+  if (vendedorId) {
+    params.push(vendedorId);
+    conditions.push(`li.vendedor_id = $${params.length}`);
+  }
+  const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+  const { rows } = await pool.query(
+    `SELECT ${ITEM_SELECT}, v.nome_fantasia AS vendedor_nome, c.nome AS cliente_nome, c.telefone AS cliente_telefone
+     FROM locacao_itens li
+     JOIN pedidos pe ON pe.id = li.pedido_id
+     JOIN produtos p ON p.id = li.produto_id
+     JOIN vendedores v ON v.id = li.vendedor_id
+     JOIN clientes c ON c.id = pe.cliente_id
+     ${where} ORDER BY pe.created_at DESC`,
+    params
+  );
+  res.json(
+    rows.map((r) => ({ ...rowToItem(r), vendedorNome: r.vendedor_nome, clienteNome: r.cliente_nome, clienteTelefone: r.cliente_telefone }))
+  );
+});
+
+router.post("/admin/:id/cancelar", requireAdmin, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT id, pedido_id, status FROM locacao_itens WHERE id = $1`,
+    [req.params.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: "Locação não encontrada." });
+  if (["em_locacao", "devolucao_solicitada", "devolvido"].includes(rows[0].status)) {
+    return res.status(400).json({ error: "Não é possível cancelar depois da retirada do produto." });
+  }
+  const now = Date.now();
+  await pool.query(`UPDATE locacao_itens SET status = 'cancelado', updated_at = $2 WHERE id = $1`, [req.params.id, now]);
+  await pool.query(`UPDATE pedidos SET status = 'cancelado', updated_at = $2 WHERE id = $1`, [rows[0].pedido_id, now]);
+  res.json({ id: rows[0].id, status: "cancelado" });
+});
+
+router.post("/admin/danos/:id/aprovar", requireAdmin, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT li.id, li.pedido_id, li.dano_valor, li.dano_status FROM locacao_itens li WHERE li.id = $1`,
+    [req.params.id]
+  );
+  if (!rows.length || rows[0].dano_status !== "reportado") {
+    return res.status(400).json({ error: "Não há dano reportado pendente de aprovação para essa locação." });
+  }
+  const item = rows[0];
+  const cobranca = await pagamento.criarCobrancaPix({
+    pedidoId: item.pedido_id,
+    valorCentavos: Math.round(Number(item.dano_valor) * 100),
+    descricao: `Cobrança de dano — locação #${item.id}`,
+    referenciaExterna: `dano-${item.id}`,
+  });
+
+  const now = Date.now();
+  await pool.query(
+    `INSERT INTO pagamentos (pedido_id, provider, metodo, provider_payment_id, status, valor, qr_code_texto, payload_bruto, created_at, updated_at)
+     VALUES ($1,'simulado','pix',$2,$3,$4,$5,$6,$7,$7)`,
+    [item.pedido_id, cobranca.providerPaymentId, cobranca.status, item.dano_valor, cobranca.qrCodeTexto, JSON.stringify({ tipo: "dano", locacaoItemId: item.id, ...cobranca }), now]
+  );
+  await pool.query(`UPDATE locacao_itens SET dano_status = 'cobranca_gerada', updated_at = $2 WHERE id = $1`, [
+    req.params.id,
+    now,
+  ]);
+
+  res.json({ id: item.id, danoStatus: "cobranca_gerada", qrCodeBase64: cobranca.qrCodeBase64, qrCodeTexto: cobranca.qrCodeTexto });
+});
+
+router.get("/admin/repasses", requireAdmin, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT r.id, r.vendedor_id, v.nome_fantasia AS vendedor_nome, r.pedido_id, r.valor, r.status, r.liberado_em, r.created_at
+     FROM repasses r JOIN vendedores v ON v.id = r.vendedor_id ORDER BY r.created_at DESC`
+  );
+  res.json(
+    rows.map((r) => ({
+      id: r.id,
+      vendedorId: r.vendedor_id,
+      vendedorNome: r.vendedor_nome,
+      pedidoId: r.pedido_id,
+      valor: Number(r.valor),
+      status: r.status,
+      liberadoEm: r.liberado_em ? Number(r.liberado_em) : null,
+      criadoEm: Number(r.created_at),
+    }))
+  );
+});
+
+router.post("/admin/repasses/:id/liberar", requireAdmin, async (req, res) => {
+  const { rows } = await pool.query(
+    `UPDATE repasses SET status = 'liberado', liberado_em = $2 WHERE id = $1 AND status = 'pendente' RETURNING id`,
+    [req.params.id, Date.now()]
+  );
+  if (!rows.length) return res.status(404).json({ error: "Repasse não encontrado ou já liberado." });
+  res.json({ id: rows[0].id, status: "liberado" });
+});
+
+export default router;

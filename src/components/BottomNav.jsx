@@ -1,0 +1,50 @@
+import { Home, Search, ShoppingCart, User } from "lucide-react";
+
+const ITEMS = [
+  { key: "home", label: "Início", icon: Home },
+  { key: "catalogo", label: "Buscar", icon: Search },
+  { key: "carrinho", label: "Carrinho", icon: ShoppingCart },
+  { key: "conta", label: "Conta", icon: User },
+];
+
+export default function BottomNav({ page, setPage, isAuthed, carrinhoQtd }) {
+  function goTo(key) {
+    if (key === "conta") {
+      setPage(isAuthed ? "minhasLocacoes" : "login");
+      return;
+    }
+    setPage(key);
+  }
+
+  function isActive(key) {
+    if (key === "conta") return ["login", "minhasLocacoes"].includes(page);
+    return page === key;
+  }
+
+  return (
+    <nav className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-surface border-t border-border pb-[env(safe-area-inset-bottom)]">
+      <div className="grid grid-cols-4">
+        {ITEMS.map(({ key, label, icon: Icon }) => {
+          const active = isActive(key);
+          return (
+            <button
+              key={key}
+              onClick={() => goTo(key)}
+              className={`relative flex flex-col items-center justify-center gap-0.5 py-2.5 text-xs font-semibold transition ${
+                active ? "text-accent-dark" : "text-ink-muted"
+              }`}
+            >
+              <Icon size={20} />
+              {key === "carrinho" && carrinhoQtd > 0 && (
+                <span className="absolute top-1 right-[28%] bg-accent text-white text-[9px] font-bold rounded-full w-3.5 h-3.5 flex items-center justify-center">
+                  {carrinhoQtd}
+                </span>
+              )}
+              {label}
+            </button>
+          );
+        })}
+      </div>
+    </nav>
+  );
+}

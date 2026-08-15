@@ -1,0 +1,398 @@
+import { Router } from "express";
+import multer from "multer";
+import { pool } from "../db.js";
+import { requireVendedor, requireAdmin } from "../auth.js";
+import { salvarArquivo, excluirArquivo } from "../storage/index.js";
+import { geocodificarEndereco } from "../frete.js";
+
+const uploadFotos = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 6 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (!file.mimetype.startsWith("image/")) return cb(new Error("Envie apenas arquivos de imagem."));
+    cb(null, true);
+  },
+});
+
+const uploadVideo = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 60 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (!file.mimetype.startsWith("video/")) return cb(new Error("Envie apenas arquivo de vídeo."));
+    cb(null, true);
+  },
+});
+
+const router = Router();
+
+const PUBLIC_LIST_SQL = `
+  SELECT p.id, p.titulo, p.valor_diaria, p.categoria_id, c.nome AS categoria_nome,
+         p.vendedor_id, v.nome_fantasia AS vendedor_nome,
+         (SELECT arquivo_path FROM produto_fotos WHERE produto_id = p.id ORDER BY capa DESC, ordem LIMIT 1) AS capa_path
+  FROM produtos p
+  JOIN vendedores v ON v.id = p.vendedor_id AND v.status = 'aprovado'
+  JOIN categorias c ON c.id = p.categoria_id
+  WHERE p.status = 'publicado'
+`;
+
+function rowToListItem(r) {
+  return {
+    id: r.id,
+    titulo: r.titulo,
+    valorDiaria: Number(r.valor_diaria),
+    categoriaId: r.categoria_id,
+    categoriaNome: r.categoria_nome,
+    vendedorId: r.vendedor_id,
+    vendedorNome: r.vendedor_nome,
+    capaPath: r.capa_path || null,
+  };
+}
+
+// ---------- Público ----------
+
+router.get("/destaques", async (req, res) => {
+  const seteDiasAtras = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const { rows } = await pool.query(
+    `WITH mais_alugados AS (
+       SELECT produto_id, count(*) AS total
+       FROM locacao_itens
+       WHERE created_at > $1 AND status <> 'cancelado' AND status <> 'cancelado_expirado'
+       GROUP BY produto_id
+       ORDER BY total DESC
+       LIMIT 8
+     )
+     ${PUBLIC_LIST_SQL} AND p.id IN (SELECT produto_id FROM mais_alugados)`,
+    [seteDiasAtras]
+  );
+  if (rows.length > 0) return res.json(rows.map(rowToListItem));
+
+  const { rows: recentes } = await pool.query(`${PUBLIC_LIST_SQL} ORDER BY p.created_at DESC LIMIT 8`);
+  res.json(recentes.map(rowToListItem));
+});
+
+router.get("/", async (req, res) => {
+  const { categoria, vendedor, busca } = req.query;
+  const conditions = [];
+  const params = [];
+  if (categoria) {
+    params.push(categoria);
+    conditions.push(`p.categoria_id = $${params.length}`);
+  }
+  if (vendedor) {
+    params.push(vendedor);
+    conditions.push(`p.vendedor_id = $${params.length}`);
+  }
+  if (busca) {
+    params.push(`%${busca}%`);
+    conditions.push(`p.titulo ILIKE $${params.length}`);
+  }
+  const extra = conditions.length ? ` AND ${conditions.join(" AND ")}` : "";
+  const { rows } = await pool.query(`${PUBLIC_LIST_SQL}${extra} ORDER BY p.titulo`, params);
+  res.json(rows.map(rowToListItem));
+});
+
+router.get("/:id", async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT p.*, c.nome AS categoria_nome, v.nome_fantasia AS vendedor_nome,
+            v.endereco_retirada AS vendedor_endereco, v.endereco_lat AS vendedor_lat, v.endereco_lng AS vendedor_lng
+     FROM produtos p
+     JOIN vendedores v ON v.id = p.vendedor_id AND v.status = 'aprovado'
+     JOIN categorias c ON c.id = p.categoria_id
+     WHERE p.id = $1 AND p.status = 'publicado'`,
+    [req.params.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: "Produto não encontrado." });
+  const p = rows[0];
+
+  const { rows: fotos } = await pool.query(
+    `SELECT id, arquivo_path, ordem, capa FROM produto_fotos WHERE produto_id = $1 ORDER BY capa DESC, ordem`,
+    [p.id]
+  );
+
+  const enderecoRetirada = p.endereco_retirada_override || p.vendedor_endereco;
+  const lat = p.endereco_lat ?? p.vendedor_lat;
+  const lng = p.endereco_lng ?? p.vendedor_lng;
+
+  res.json({
+    id: p.id,
+    titulo: p.titulo,
+    descricao: p.descricao || "",
+    pesoKg: Number(p.peso_kg),
+    volumeM3: Number(p.volume_m3),
+    valorDiaria: Number(p.valor_diaria),
+    aceitaEntrega: p.aceita_entrega,
+    contratoTexto: p.contrato_texto || "",
+    videoPath: p.video_path,
+    categoriaId: p.categoria_id,
+    categoriaNome: p.categoria_nome,
+    vendedorId: p.vendedor_id,
+    vendedorNome: p.vendedor_nome,
+    enderecoRetirada,
+    enderecoLat: lat,
+    enderecoLng: lng,
+    fotos: fotos.map((f) => ({ id: f.id, path: f.arquivo_path, capa: f.capa })),
+  });
+});
+
+// ---------- Vendedor ----------
+
+router.get("/vendedor/meus", requireVendedor, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT p.*, c.nome AS categoria_nome,
+            (SELECT count(*) FROM produto_fotos WHERE produto_id = p.id) AS total_fotos
+     FROM produtos p JOIN categorias c ON c.id = p.categoria_id
+     WHERE p.vendedor_id = $1 ORDER BY p.updated_at DESC`,
+    [req.user.id]
+  );
+  res.json(
+    rows.map((p) => ({
+      id: p.id,
+      titulo: p.titulo,
+      status: p.status,
+      valorDiaria: Number(p.valor_diaria),
+      categoriaNome: p.categoria_nome,
+      quantidadeTotal: p.quantidade_total,
+      totalFotos: Number(p.total_fotos),
+    }))
+  );
+});
+
+router.get("/vendedor/:id/editar", requireVendedor, async (req, res) => {
+  const { rows } = await pool.query(`SELECT * FROM produtos WHERE id = $1 AND vendedor_id = $2`, [
+    req.params.id,
+    req.user.id,
+  ]);
+  if (!rows.length) return res.status(404).json({ error: "Produto não encontrado." });
+  const p = rows[0];
+  const { rows: fotos } = await pool.query(
+    `SELECT id, arquivo_path, ordem, capa FROM produto_fotos WHERE produto_id = $1 ORDER BY capa DESC, ordem`,
+    [p.id]
+  );
+  res.json({
+    id: p.id,
+    titulo: p.titulo,
+    descricao: p.descricao || "",
+    categoriaId: p.categoria_id,
+    pesoKg: Number(p.peso_kg),
+    volumeM3: Number(p.volume_m3),
+    quantidadeTotal: p.quantidade_total,
+    valorDiaria: Number(p.valor_diaria),
+    aceitaEntrega: p.aceita_entrega,
+    enderecoRetiradaOverride: p.endereco_retirada_override || "",
+    contratoTexto: p.contrato_texto || "",
+    status: p.status,
+    videoPath: p.video_path,
+    fotos: fotos.map((f) => ({ id: f.id, path: f.arquivo_path, capa: f.capa })),
+  });
+});
+
+const CAMPOS_PRODUTO = {
+  titulo: "titulo",
+  descricao: "descricao",
+  categoriaId: "categoria_id",
+  pesoKg: "peso_kg",
+  volumeM3: "volume_m3",
+  quantidadeTotal: "quantidade_total",
+  valorDiaria: "valor_diaria",
+  aceitaEntrega: "aceita_entrega",
+  contratoTexto: "contrato_texto",
+};
+
+router.post("/", requireVendedor, async (req, res) => {
+  const body = req.body || {};
+  if (!body.titulo || !body.categoriaId || !body.pesoKg || !body.volumeM3 || !body.quantidadeTotal || !body.valorDiaria) {
+    return res.status(400).json({ error: "Preencha os campos obrigatórios do produto." });
+  }
+  const now = Date.now();
+  const { rows } = await pool.query(
+    `INSERT INTO produtos (vendedor_id, categoria_id, titulo, descricao, peso_kg, volume_m3, quantidade_total, valor_diaria, aceita_entrega, contrato_texto, status, created_at, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'rascunho',$11,$11) RETURNING id`,
+    [
+      req.user.id,
+      body.categoriaId,
+      body.titulo,
+      body.descricao || null,
+      body.pesoKg,
+      body.volumeM3,
+      body.quantidadeTotal,
+      body.valorDiaria,
+      body.aceitaEntrega !== false,
+      body.contratoTexto || null,
+      now,
+    ]
+  );
+  res.status(201).json({ id: rows[0].id });
+});
+
+router.patch("/:id", requireVendedor, async (req, res) => {
+  const { rows: dono } = await pool.query(`SELECT id FROM produtos WHERE id = $1 AND vendedor_id = $2`, [
+    req.params.id,
+    req.user.id,
+  ]);
+  if (!dono.length) return res.status(404).json({ error: "Produto não encontrado." });
+
+  const body = req.body || {};
+  const sets = [];
+  const params = [];
+  for (const [key, coluna] of Object.entries(CAMPOS_PRODUTO)) {
+    if (body[key] !== undefined) {
+      params.push(body[key]);
+      sets.push(`${coluna} = $${params.length}`);
+    }
+  }
+  if (body.enderecoRetiradaOverride !== undefined) {
+    params.push(body.enderecoRetiradaOverride || null);
+    sets.push(`endereco_retirada_override = $${params.length}`);
+    if (body.enderecoRetiradaOverride) {
+      try {
+        const geo = await geocodificarEndereco(body.enderecoRetiradaOverride);
+        if (geo) {
+          params.push(geo.lat);
+          sets.push(`endereco_lat = $${params.length}`);
+          params.push(geo.lng);
+          sets.push(`endereco_lng = $${params.length}`);
+        }
+      } catch {
+        /* best-effort */
+      }
+    }
+  }
+  if (!sets.length) return res.status(400).json({ error: "Nenhum campo para atualizar." });
+  params.push(Date.now());
+  sets.push(`updated_at = $${params.length}`);
+  params.push(req.params.id);
+
+  await pool.query(`UPDATE produtos SET ${sets.join(", ")} WHERE id = $${params.length}`, params);
+  res.json({ id: Number(req.params.id) });
+});
+
+router.delete("/:id", requireVendedor, async (req, res) => {
+  const { rows } = await pool.query(`SELECT id FROM produtos WHERE id = $1 AND vendedor_id = $2`, [
+    req.params.id,
+    req.user.id,
+  ]);
+  if (!rows.length) return res.status(404).json({ error: "Produto não encontrado." });
+
+  const { rows: fotos } = await pool.query(`SELECT arquivo_path FROM produto_fotos WHERE produto_id = $1`, [
+    req.params.id,
+  ]);
+  await pool.query(`DELETE FROM produtos WHERE id = $1`, [req.params.id]);
+  await Promise.all(fotos.map((f) => excluirArquivo(f.arquivo_path).catch(() => {})));
+  res.status(204).end();
+});
+
+router.post("/:id/publicar", requireVendedor, async (req, res) => {
+  const { rows } = await pool.query(`SELECT id, contrato_texto FROM produtos WHERE id = $1 AND vendedor_id = $2`, [
+    req.params.id,
+    req.user.id,
+  ]);
+  if (!rows.length) return res.status(404).json({ error: "Produto não encontrado." });
+
+  const { rows: fotos } = await pool.query(`SELECT count(*) FROM produto_fotos WHERE produto_id = $1`, [
+    req.params.id,
+  ]);
+  const totalFotos = Number(fotos[0].count);
+  if (totalFotos < 3) return res.status(400).json({ error: "Envie pelo menos 3 fotos antes de publicar." });
+  if (totalFotos > 10) return res.status(400).json({ error: "No máximo 10 fotos por produto." });
+  if (!rows[0].contrato_texto || !rows[0].contrato_texto.trim()) {
+    return res.status(400).json({ error: "Preencha o contrato de locação antes de publicar." });
+  }
+
+  await pool.query(`UPDATE produtos SET status = 'publicado', updated_at = $2 WHERE id = $1`, [
+    req.params.id,
+    Date.now(),
+  ]);
+  res.json({ id: Number(req.params.id), status: "publicado" });
+});
+
+router.post("/:id/pausar", requireVendedor, async (req, res) => {
+  const { rows } = await pool.query(
+    `UPDATE produtos SET status = 'pausado', updated_at = $2 WHERE id = $1 AND vendedor_id = $3 RETURNING id`,
+    [req.params.id, Date.now(), req.user.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: "Produto não encontrado." });
+  res.json({ id: rows[0].id, status: "pausado" });
+});
+
+// ---------- Fotos e vídeo ----------
+
+router.post("/:id/fotos", requireVendedor, uploadFotos.array("fotos", 10), async (req, res) => {
+  const { rows } = await pool.query(`SELECT id FROM produtos WHERE id = $1 AND vendedor_id = $2`, [
+    req.params.id,
+    req.user.id,
+  ]);
+  if (!rows.length) return res.status(404).json({ error: "Produto não encontrado." });
+  if (!req.files?.length) return res.status(400).json({ error: "Envie ao menos uma foto." });
+
+  const { rows: existentes } = await pool.query(`SELECT count(*) FROM produto_fotos WHERE produto_id = $1`, [
+    req.params.id,
+  ]);
+  if (Number(existentes[0].count) + req.files.length > 10) {
+    return res.status(400).json({ error: "No máximo 10 fotos por produto." });
+  }
+
+  const salvas = [];
+  for (const file of req.files) {
+    const { path: arquivoPath } = await salvarArquivo({
+      buffer: file.buffer,
+      mimetype: file.mimetype,
+      pasta: `produtos/${req.params.id}`,
+    });
+    const { rows: inserida } = await pool.query(
+      `INSERT INTO produto_fotos (produto_id, arquivo_path, ordem) VALUES ($1,$2,
+         (SELECT COALESCE(MAX(ordem),-1)+1 FROM produto_fotos WHERE produto_id = $1))
+       RETURNING id, arquivo_path, ordem, capa`,
+      [req.params.id, arquivoPath]
+    );
+    salvas.push(inserida[0]);
+  }
+  res.status(201).json(salvas.map((f) => ({ id: f.id, path: f.arquivo_path, capa: f.capa })));
+});
+
+router.delete("/:id/fotos/:fotoId", requireVendedor, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT pf.id, pf.arquivo_path FROM produto_fotos pf
+     JOIN produtos p ON p.id = pf.produto_id
+     WHERE pf.id = $1 AND pf.produto_id = $2 AND p.vendedor_id = $3`,
+    [req.params.fotoId, req.params.id, req.user.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: "Foto não encontrada." });
+  await pool.query(`DELETE FROM produto_fotos WHERE id = $1`, [req.params.fotoId]);
+  await excluirArquivo(rows[0].arquivo_path).catch(() => {});
+  res.status(204).end();
+});
+
+router.post("/:id/video", requireVendedor, uploadVideo.single("video"), async (req, res) => {
+  const { rows } = await pool.query(`SELECT id, video_path FROM produtos WHERE id = $1 AND vendedor_id = $2`, [
+    req.params.id,
+    req.user.id,
+  ]);
+  if (!rows.length) return res.status(404).json({ error: "Produto não encontrado." });
+  if (!req.file) return res.status(400).json({ error: "Envie um arquivo de vídeo." });
+
+  const { path: videoPath } = await salvarArquivo({
+    buffer: req.file.buffer,
+    mimetype: req.file.mimetype,
+    pasta: `produtos/${req.params.id}`,
+  });
+  if (rows[0].video_path) await excluirArquivo(rows[0].video_path).catch(() => {});
+  await pool.query(`UPDATE produtos SET video_path = $2, updated_at = $3 WHERE id = $1`, [
+    req.params.id,
+    videoPath,
+    Date.now(),
+  ]);
+  res.json({ videoPath });
+});
+
+// ---------- Admin ----------
+
+router.get("/admin/todos", requireAdmin, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT p.id, p.titulo, p.status, v.nome_fantasia AS vendedor_nome, c.nome AS categoria_nome
+     FROM produtos p JOIN vendedores v ON v.id = p.vendedor_id JOIN categorias c ON c.id = p.categoria_id
+     ORDER BY p.updated_at DESC`
+  );
+  res.json(rows);
+});
+
+export default router;

@@ -1,0 +1,212 @@
+import pg from "pg";
+
+const { Pool } = pg;
+
+const isLocalDb = /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL || "");
+
+export const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: isLocalDb ? false : { rejectUnauthorized: false },
+});
+
+// Sem isso, um erro num client ocioso (ex.: túnel SSH caindo em dev) derruba o processo inteiro.
+pool.on("error", (err) => {
+  console.error("Erro inesperado no pool do Postgres:", err.message);
+});
+
+export async function initDb() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS vendedores (
+      id SERIAL PRIMARY KEY,
+      nome_fantasia TEXT NOT NULL,
+      cpf_cnpj TEXT NOT NULL,
+      email TEXT NOT NULL UNIQUE,
+      senha_hash TEXT NOT NULL,
+      telefone TEXT NOT NULL,
+      endereco_retirada TEXT NOT NULL,
+      endereco_lat DOUBLE PRECISION,
+      endereco_lng DOUBLE PRECISION,
+      chave_pix TEXT,
+      status TEXT NOT NULL DEFAULT 'pendente' CHECK (status IN ('pendente','aprovado','rejeitado','suspenso')),
+      created_at BIGINT NOT NULL,
+      updated_at BIGINT NOT NULL
+    );
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_vendedores_status ON vendedores (status);`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS categorias (
+      id SERIAL PRIMARY KEY,
+      nome TEXT NOT NULL UNIQUE,
+      ativo BOOLEAN NOT NULL DEFAULT true,
+      ordem INTEGER NOT NULL DEFAULT 0
+    );
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS produtos (
+      id SERIAL PRIMARY KEY,
+      vendedor_id INTEGER NOT NULL REFERENCES vendedores(id) ON DELETE CASCADE,
+      categoria_id INTEGER NOT NULL REFERENCES categorias(id),
+      titulo TEXT NOT NULL,
+      descricao TEXT,
+      peso_kg NUMERIC(10,2) NOT NULL,
+      volume_m3 NUMERIC(10,3) NOT NULL,
+      quantidade_total INTEGER NOT NULL CHECK (quantidade_total >= 0),
+      valor_diaria NUMERIC(10,2) NOT NULL,
+      aceita_entrega BOOLEAN NOT NULL DEFAULT true,
+      endereco_retirada_override TEXT,
+      endereco_lat DOUBLE PRECISION,
+      endereco_lng DOUBLE PRECISION,
+      contrato_texto TEXT,
+      video_path TEXT,
+      status TEXT NOT NULL DEFAULT 'rascunho' CHECK (status IN ('rascunho','publicado','pausado')),
+      created_at BIGINT NOT NULL,
+      updated_at BIGINT NOT NULL
+    );
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_produtos_status ON produtos (status);`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_produtos_vendedor ON produtos (vendedor_id);`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_produtos_categoria ON produtos (categoria_id);`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS produto_fotos (
+      id SERIAL PRIMARY KEY,
+      produto_id INTEGER NOT NULL REFERENCES produtos(id) ON DELETE CASCADE,
+      arquivo_path TEXT NOT NULL,
+      ordem INTEGER NOT NULL DEFAULT 0,
+      capa BOOLEAN NOT NULL DEFAULT false
+    );
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_produto_fotos_produto ON produto_fotos (produto_id);`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS clientes (
+      id SERIAL PRIMARY KEY,
+      telefone TEXT NOT NULL UNIQUE,
+      nome TEXT,
+      cpf TEXT,
+      email TEXT,
+      created_at BIGINT NOT NULL,
+      updated_at BIGINT NOT NULL
+    );
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS verificacoes_sms (
+      id SERIAL PRIMARY KEY,
+      telefone TEXT NOT NULL,
+      codigo_hash TEXT NOT NULL,
+      expira_em BIGINT NOT NULL,
+      verificado BOOLEAN NOT NULL DEFAULT false,
+      tentativas INTEGER NOT NULL DEFAULT 0,
+      created_at BIGINT NOT NULL
+    );
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_verificacoes_telefone ON verificacoes_sms (telefone);`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS configuracoes (
+      id INTEGER PRIMARY KEY DEFAULT 1,
+      comissao_percentual NUMERIC(5,2) NOT NULL DEFAULT 20,
+      frete_taxa_base NUMERIC(10,2) NOT NULL DEFAULT 5,
+      frete_taxa_por_km NUMERIC(10,2) NOT NULL DEFAULT 1.5,
+      frete_taxa_por_kg NUMERIC(10,2) NOT NULL DEFAULT 0.5,
+      frete_taxa_por_m3 NUMERIC(10,2) NOT NULL DEFAULT 20,
+      CONSTRAINT configuracoes_singleton CHECK (id = 1)
+    );
+  `);
+  await pool.query(`
+    INSERT INTO configuracoes (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS pedidos (
+      id SERIAL PRIMARY KEY,
+      cliente_id INTEGER NOT NULL REFERENCES clientes(id),
+      vendedor_id INTEGER NOT NULL REFERENCES vendedores(id),
+      status TEXT NOT NULL DEFAULT 'aguardando_pagamento' CHECK (status IN ('aguardando_pagamento','pago','cancelado','cancelado_expirado')),
+      forma_pagamento TEXT CHECK (forma_pagamento IN ('pix','cartao')),
+      valor_produtos NUMERIC(10,2) NOT NULL,
+      valor_frete_ida NUMERIC(10,2) NOT NULL DEFAULT 0,
+      valor_frete_volta NUMERIC(10,2) NOT NULL DEFAULT 0,
+      valor_total NUMERIC(10,2) NOT NULL,
+      comissao_percentual_aplicada NUMERIC(5,2) NOT NULL,
+      tipo_entrega_ida TEXT NOT NULL CHECK (tipo_entrega_ida IN ('retirada','entrega')),
+      tipo_entrega_volta TEXT NOT NULL CHECK (tipo_entrega_volta IN ('cliente_devolve','busca_agendada')),
+      endereco_entrega TEXT,
+      endereco_entrega_lat DOUBLE PRECISION,
+      endereco_entrega_lng DOUBLE PRECISION,
+      cliente_nome_completo TEXT NOT NULL,
+      cliente_cpf TEXT NOT NULL,
+      reservado_expira_em BIGINT,
+      created_at BIGINT NOT NULL,
+      updated_at BIGINT NOT NULL
+    );
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_pedidos_cliente ON pedidos (cliente_id);`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_pedidos_vendedor ON pedidos (vendedor_id);`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_pedidos_status ON pedidos (status);`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS locacao_itens (
+      id SERIAL PRIMARY KEY,
+      pedido_id INTEGER NOT NULL REFERENCES pedidos(id) ON DELETE CASCADE,
+      produto_id INTEGER NOT NULL REFERENCES produtos(id),
+      vendedor_id INTEGER NOT NULL REFERENCES vendedores(id),
+      quantidade INTEGER NOT NULL CHECK (quantidade > 0),
+      valor_diaria_aplicada NUMERIC(10,2) NOT NULL,
+      dias INTEGER NOT NULL CHECK (dias > 0),
+      data_inicio BIGINT,
+      data_fim BIGINT,
+      contrato_texto_snapshot TEXT,
+      contrato_aceito_em BIGINT,
+      status TEXT NOT NULL DEFAULT 'aguardando_pagamento' CHECK (status IN (
+        'aguardando_pagamento','pago','aguardando_retirada_entrega','em_locacao',
+        'devolucao_solicitada','devolvido','cancelado','cancelado_expirado'
+      )),
+      entregue_em BIGINT,
+      devolvido_em BIGINT,
+      dano_reportado BOOLEAN NOT NULL DEFAULT false,
+      dano_descricao TEXT,
+      dano_valor NUMERIC(10,2),
+      dano_status TEXT CHECK (dano_status IN ('reportado','aprovado_admin','cobranca_gerada','pago','contestado')),
+      created_at BIGINT NOT NULL,
+      updated_at BIGINT NOT NULL
+    );
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_locacao_itens_pedido ON locacao_itens (pedido_id);`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_locacao_itens_produto ON locacao_itens (produto_id);`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_locacao_itens_vendedor ON locacao_itens (vendedor_id);`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_locacao_itens_status ON locacao_itens (status);`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS pagamentos (
+      id SERIAL PRIMARY KEY,
+      pedido_id INTEGER NOT NULL REFERENCES pedidos(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL DEFAULT 'simulado',
+      metodo TEXT NOT NULL CHECK (metodo IN ('pix','cartao')),
+      provider_payment_id TEXT,
+      status TEXT NOT NULL DEFAULT 'pendente' CHECK (status IN ('pendente','aprovado','recusado','estornado')),
+      valor NUMERIC(10,2) NOT NULL,
+      qr_code_texto TEXT,
+      payload_bruto JSONB,
+      created_at BIGINT NOT NULL,
+      updated_at BIGINT NOT NULL
+    );
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_pagamentos_pedido ON pagamentos (pedido_id);`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS repasses (
+      id SERIAL PRIMARY KEY,
+      vendedor_id INTEGER NOT NULL REFERENCES vendedores(id),
+      pedido_id INTEGER NOT NULL REFERENCES pedidos(id),
+      valor NUMERIC(10,2) NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pendente' CHECK (status IN ('pendente','liberado','retido_disputa')),
+      liberado_em BIGINT,
+      created_at BIGINT NOT NULL
+    );
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_repasses_vendedor ON repasses (vendedor_id);`);
+}

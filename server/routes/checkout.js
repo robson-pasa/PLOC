@@ -1,0 +1,266 @@
+import { Router } from "express";
+import { pool } from "../db.js";
+import { requireCliente } from "../auth.js";
+import { calcularFrete, geocodificarEndereco } from "../frete.js";
+import * as pagamento from "../providers/pagamento.js";
+
+const RESERVA_TTL_MS = 15 * 60 * 1000;
+
+const router = Router();
+
+function httpError(status, message) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+}
+
+router.post("/", requireCliente, async (req, res) => {
+  const {
+    itens, // [{ produtoId, quantidade }]
+    dias,
+    tipoEntregaIda,
+    tipoEntregaVolta,
+    enderecoEntrega,
+    clienteNomeCompleto,
+    clienteCpf,
+    contratoAceito, // { [produtoId]: true }
+    formaPagamento,
+    dadosCartao,
+  } = req.body || {};
+
+  if (!Array.isArray(itens) || !itens.length || !dias) {
+    return res.status(400).json({ error: "Informe os itens do carrinho e os dias de locação." });
+  }
+  if (!["retirada", "entrega"].includes(tipoEntregaIda) || !["cliente_devolve", "busca_agendada"].includes(tipoEntregaVolta)) {
+    return res.status(400).json({ error: "Escolha as opções de retirada/entrega e devolução." });
+  }
+  if (!clienteNomeCompleto || !clienteCpf) {
+    return res.status(400).json({ error: "Preencha nome completo e CPF para o contrato." });
+  }
+  if (!itens.every((i) => contratoAceito?.[i.produtoId])) {
+    return res.status(400).json({ error: "É preciso aceitar o contrato de cada produto do carrinho." });
+  }
+  if (!["pix", "cartao"].includes(formaPagamento)) {
+    return res.status(400).json({ error: "Escolha a forma de pagamento." });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    const produtoIds = itens.map((i) => i.produtoId);
+
+    // Expira reservas antigas destes produtos antes de contar o disponível.
+    await client.query(
+      `UPDATE pedidos SET status = 'cancelado_expirado', updated_at = $1
+       WHERE status = 'aguardando_pagamento' AND reservado_expira_em < $1
+         AND id IN (SELECT pedido_id FROM locacao_itens WHERE produto_id = ANY($2::int[]))`,
+      [Date.now(), produtoIds]
+    );
+    await client.query(
+      `UPDATE locacao_itens SET status = 'cancelado_expirado', updated_at = $1
+       WHERE produto_id = ANY($2::int[]) AND status = 'aguardando_pagamento'
+         AND pedido_id IN (SELECT id FROM pedidos WHERE status = 'cancelado_expirado')`,
+      [Date.now(), produtoIds]
+    );
+
+    const { rows: produtoRows } = await client.query(
+      `SELECT p.*, v.status AS vendedor_status, v.endereco_lat AS vendedor_lat, v.endereco_lng AS vendedor_lng
+       FROM produtos p JOIN vendedores v ON v.id = p.vendedor_id
+       WHERE p.id = ANY($1::int[]) AND p.status = 'publicado' FOR UPDATE OF p`,
+      [produtoIds]
+    );
+    if (produtoRows.length !== produtoIds.length || produtoRows.some((p) => p.vendedor_status !== "aprovado")) {
+      throw httpError(404, "Um ou mais produtos do carrinho não estão mais disponíveis.");
+    }
+    const vendedorIds = new Set(produtoRows.map((p) => p.vendedor_id));
+    if (vendedorIds.size > 1) {
+      throw httpError(400, "O carrinho só pode ter produtos do mesmo vendedor.");
+    }
+    const produtosPorId = new Map(produtoRows.map((p) => [p.id, p]));
+
+    if (tipoEntregaIda === "entrega" && produtoRows.some((p) => !p.aceita_entrega)) {
+      throw httpError(400, "Este vendedor não faz entrega para algum item do carrinho.");
+    }
+
+    for (const item of itens) {
+      const produto = produtosPorId.get(item.produtoId);
+      const { rows: reservaRows } = await client.query(
+        `SELECT COALESCE(SUM(li.quantidade),0) AS reservado
+         FROM locacao_itens li JOIN pedidos pe ON pe.id = li.pedido_id
+         WHERE li.produto_id = $1
+           AND li.status NOT IN ('cancelado','cancelado_expirado','devolvido')
+           AND (pe.status = 'pago' OR (pe.status = 'aguardando_pagamento' AND pe.reservado_expira_em > $2))`,
+        [item.produtoId, Date.now()]
+      );
+      const disponivel = produto.quantidade_total - Number(reservaRows[0].reservado);
+      if (disponivel < item.quantidade) {
+        throw httpError(400, `"${produto.titulo}": só há ${Math.max(disponivel, 0)} unidade(s) disponível(is) agora.`);
+      }
+    }
+
+    const precisaEndereco = tipoEntregaIda === "entrega" || tipoEntregaVolta === "busca_agendada";
+    let destino = null;
+    if (precisaEndereco) {
+      if (!enderecoEntrega) throw httpError(400, "Informe o endereço de entrega.");
+      destino = await geocodificarEndereco(enderecoEntrega);
+      if (!destino) throw httpError(400, "Não foi possível localizar esse endereço.");
+    }
+
+    const { rows: configRows } = await client.query(`SELECT * FROM configuracoes WHERE id = 1`);
+    const config = configRows[0];
+    const primeiroProduto = produtoRows[0];
+    const origemLat = primeiroProduto.endereco_lat ?? primeiroProduto.vendedor_lat;
+    const origemLng = primeiroProduto.endereco_lng ?? primeiroProduto.vendedor_lng;
+
+    const pesoTotal = itens.reduce((soma, i) => soma + Number(produtosPorId.get(i.produtoId).peso_kg) * i.quantidade, 0);
+    const volumeTotal = itens.reduce((soma, i) => soma + Number(produtosPorId.get(i.produtoId).volume_m3) * i.quantidade, 0);
+    const baseFrete = { pesoKg: pesoTotal, volumeM3: volumeTotal, quantidade: 1, config };
+
+    const freteIda =
+      tipoEntregaIda === "entrega"
+        ? calcularFrete({ origemLat, origemLng, destinoLat: destino.lat, destinoLng: destino.lng, ...baseFrete })
+        : { valor: 0 };
+    const freteVolta =
+      tipoEntregaVolta === "busca_agendada"
+        ? calcularFrete({ origemLat, origemLng, destinoLat: destino?.lat, destinoLng: destino?.lng, ...baseFrete })
+        : { valor: 0 };
+
+    const valorProdutos = itens.reduce(
+      (soma, i) => soma + Number(produtosPorId.get(i.produtoId).valor_diaria) * dias * i.quantidade,
+      0
+    );
+    const valorFreteIda = freteIda.valor;
+    const valorFreteVolta = freteVolta.valor;
+    const valorTotal = Math.round((valorProdutos + valorFreteIda + valorFreteVolta) * 100) / 100;
+    const now = Date.now();
+
+    const { rows: pedidoRows } = await client.query(
+      `INSERT INTO pedidos (
+         cliente_id, vendedor_id, status, forma_pagamento, valor_produtos, valor_frete_ida, valor_frete_volta,
+         valor_total, comissao_percentual_aplicada, tipo_entrega_ida, tipo_entrega_volta,
+         endereco_entrega, endereco_entrega_lat, endereco_entrega_lng, cliente_nome_completo, cliente_cpf,
+         reservado_expira_em, created_at, updated_at
+       ) VALUES ($1,$2,'aguardando_pagamento',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$17)
+       RETURNING id`,
+      [
+        req.user.id,
+        primeiroProduto.vendedor_id,
+        formaPagamento,
+        valorProdutos,
+        valorFreteIda,
+        valorFreteVolta,
+        valorTotal,
+        config.comissao_percentual,
+        tipoEntregaIda,
+        tipoEntregaVolta,
+        enderecoEntrega || null,
+        destino?.lat ?? null,
+        destino?.lng ?? null,
+        clienteNomeCompleto,
+        clienteCpf,
+        now + RESERVA_TTL_MS,
+        now,
+      ]
+    );
+    const pedidoId = pedidoRows[0].id;
+
+    for (const item of itens) {
+      const produto = produtosPorId.get(item.produtoId);
+      await client.query(
+        `INSERT INTO locacao_itens (
+           pedido_id, produto_id, vendedor_id, quantidade, valor_diaria_aplicada, dias,
+           contrato_texto_snapshot, contrato_aceito_em, status, created_at, updated_at
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'aguardando_pagamento',$9,$9)`,
+        [pedidoId, item.produtoId, produto.vendedor_id, item.quantidade, produto.valor_diaria, dias, produto.contrato_texto, now, now]
+      );
+    }
+
+    let cobranca;
+    if (formaPagamento === "pix") {
+      cobranca = await pagamento.criarCobrancaPix({
+        pedidoId,
+        valorCentavos: Math.round(valorTotal * 100),
+        descricao: `Locação #${pedidoId}`,
+        referenciaExterna: String(pedidoId),
+        contaRecebedor: { tipo: "pix_key" },
+      });
+    } else {
+      cobranca = await pagamento.criarCobrancaCartao({
+        pedidoId,
+        valorCentavos: Math.round(valorTotal * 100),
+        dadosCartao,
+        parcelas: 1,
+        referenciaExterna: String(pedidoId),
+        contaRecebedor: { tipo: "pix_key" },
+      });
+    }
+
+    const { rows: pagamentoRows } = await client.query(
+      `INSERT INTO pagamentos (pedido_id, provider, metodo, provider_payment_id, status, valor, qr_code_texto, payload_bruto, created_at, updated_at)
+       VALUES ($1,'simulado',$2,$3,$4,$5,$6,$7,$8,$8) RETURNING id`,
+      [
+        pedidoId,
+        formaPagamento,
+        cobranca.providerPaymentId,
+        cobranca.status,
+        valorTotal,
+        cobranca.qrCodeTexto || null,
+        JSON.stringify(cobranca),
+        now,
+      ]
+    );
+
+    if (cobranca.status === "aprovado") {
+      await client.query(`UPDATE pedidos SET status = 'pago', updated_at = $2 WHERE id = $1`, [pedidoId, Date.now()]);
+      await client.query(`UPDATE locacao_itens SET status = 'pago', updated_at = $2 WHERE pedido_id = $1`, [
+        pedidoId,
+        Date.now(),
+      ]);
+    }
+
+    await client.query("COMMIT");
+
+    res.status(201).json({
+      pedidoId,
+      pagamentoId: pagamentoRows[0].id,
+      valorTotal,
+      valorFreteIda,
+      valorFreteVolta,
+      status: cobranca.status,
+      qrCodeBase64: cobranca.qrCodeBase64 || null,
+      qrCodeTexto: cobranca.qrCodeTexto || null,
+      expiraEm: cobranca.expiraEm || null,
+    });
+  } catch (err) {
+    await client.query("ROLLBACK");
+    const status = err.status || 500;
+    if (status >= 500) console.error(err);
+    res.status(status).json({ error: err.message || "Não foi possível concluir o checkout." });
+  } finally {
+    client.release();
+  }
+});
+
+router.post("/pagamentos/:id/simular-aprovacao", requireCliente, async (req, res) => {
+  if ((process.env.PAYMENT_PROVIDER || "simulado") !== "simulado") {
+    return res.status(400).json({ error: "Disponível apenas em modo de pagamento simulado." });
+  }
+  const { rows } = await pool.query(
+    `SELECT pg.id, pg.pedido_id FROM pagamentos pg
+     JOIN pedidos pe ON pe.id = pg.pedido_id
+     WHERE pg.id = $1 AND pe.cliente_id = $2`,
+    [req.params.id, req.user.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: "Pagamento não encontrado." });
+  const { pedido_id: pedidoId } = rows[0];
+
+  const now = Date.now();
+  await pool.query(`UPDATE pagamentos SET status = 'aprovado', updated_at = $2 WHERE id = $1`, [req.params.id, now]);
+  await pool.query(`UPDATE pedidos SET status = 'pago', updated_at = $2 WHERE id = $1`, [pedidoId, now]);
+  await pool.query(`UPDATE locacao_itens SET status = 'pago', updated_at = $2 WHERE pedido_id = $1`, [pedidoId, now]);
+
+  res.json({ pedidoId, status: "pago" });
+});
+
+export default router;
