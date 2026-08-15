@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
+import { Search } from "lucide-react";
 import { apiJson } from "../../api.js";
 import ProductCard from "../../components/ProductCard.jsx";
 import CategoryChip from "../../components/CategoryChip.jsx";
 
-export default function CatalogPage({ onOpenProduto }) {
+export default function CatalogPage({ onOpenProduto, categoriaInicial }) {
   const [categorias, setCategorias] = useState([]);
-  const [categoriaId, setCategoriaId] = useState(null);
+  const [categoriaId, setCategoriaId] = useState(categoriaInicial || null);
   const [busca, setBusca] = useState("");
   const [produtos, setProdutos] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -13,6 +14,10 @@ export default function CatalogPage({ onOpenProduto }) {
   useEffect(() => {
     apiJson("/categorias").then(setCategorias).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    setCategoriaId(categoriaInicial || null);
+  }, [categoriaInicial]);
 
   useEffect(() => {
     setLoading(true);
@@ -30,12 +35,15 @@ export default function CatalogPage({ onOpenProduto }) {
     <div className="max-w-6xl mx-auto px-4 py-8 pb-24 sm:pb-8">
       <h1 className="text-2xl font-bold text-ink mb-4">Catálogo</h1>
 
-      <input
-        value={busca}
-        onChange={(e) => setBusca(e.target.value)}
-        placeholder="Buscar produtos..."
-        className="w-full rounded-lg border border-border bg-surface px-3 py-2.5 text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-accent mb-4"
-      />
+      <div className="relative mb-4">
+        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted" size={18} />
+        <input
+          value={busca}
+          onChange={(e) => setBusca(e.target.value)}
+          placeholder="Buscar produtos..."
+          className="w-full rounded-full border border-border bg-surface pl-10 pr-4 py-3 text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-accent shadow-sm"
+        />
+      </div>
 
       <div className="flex gap-2 overflow-x-auto pb-2 mb-6">
         <CategoryChip label="Todas" active={!categoriaId} onClick={() => setCategoriaId(null)} />

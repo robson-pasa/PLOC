@@ -34,6 +34,7 @@ export default function App() {
   const [auth, setAuth] = useState(initialAuth);
   const [carrinho, setCarrinho] = useState(getCarrinho);
   const [selectedProdutoId, setSelectedProdutoId] = useState(null);
+  const [categoriaFiltro, setCategoriaFiltro] = useState(null);
   const [selectedProdutoEditId, setSelectedProdutoEditId] = useState(null);
   const [checkoutResultado, setCheckoutResultado] = useState(null);
 
@@ -41,9 +42,18 @@ export default function App() {
     setCarrinho(getCarrinho());
   }
 
+  useEffect(() => {
+    if (page !== "catalogo" && categoriaFiltro !== null) setCategoriaFiltro(null);
+  }, [page]);
+
   function abrirProduto(id) {
     setSelectedProdutoId(id);
     setPage("produto");
+  }
+
+  function abrirCategoria(categoriaId) {
+    setCategoriaFiltro(categoriaId);
+    setPage("catalogo");
   }
 
   function handleLoggedIn({ role, id }) {
@@ -66,7 +76,7 @@ export default function App() {
   let content;
 
   if (page === "catalogo") {
-    content = <CatalogPage onOpenProduto={abrirProduto} />;
+    content = <CatalogPage onOpenProduto={abrirProduto} categoriaInicial={categoriaFiltro} />;
   } else if (page === "produto") {
     content = (
       <ProductDetailPage
@@ -104,7 +114,7 @@ export default function App() {
         }}
       />
     ) : (
-      <HomePage setPage={setPage} onOpenProduto={abrirProduto} isAuthed={!!auth.role} carrinhoQtd={carrinhoQtd} />
+      <HomePage setPage={setPage} onOpenProduto={abrirProduto} onOpenCategoria={abrirCategoria} isAuthed={!!auth.role} carrinhoQtd={carrinhoQtd} />
     );
   } else if (page === "minhasLocacoes") {
     content = auth.role === "cliente" ? <MyRentalsPage /> : <LoginPage onLoggedIn={handleLoggedIn} setPage={setPage} />;
@@ -139,7 +149,15 @@ export default function App() {
   } else if (page === "adminVendedores") {
     content = auth.role === "admin" ? <AdminDashboardPage /> : <LoginPage onLoggedIn={handleLoggedIn} setPage={setPage} />;
   } else {
-    content = <HomePage setPage={setPage} onOpenProduto={abrirProduto} isAuthed={!!auth.role} carrinhoQtd={carrinhoQtd} />;
+    content = (
+      <HomePage
+        setPage={setPage}
+        onOpenProduto={abrirProduto}
+        onOpenCategoria={abrirCategoria}
+        isAuthed={!!auth.role}
+        carrinhoQtd={carrinhoQtd}
+      />
+    );
   }
 
   return (

@@ -22,21 +22,21 @@ export default function BottomNav({ page, setPage, isAuthed, carrinhoQtd }) {
   }
 
   return (
-    <nav className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-surface border-t border-border pb-[env(safe-area-inset-bottom)]">
-      <div className="grid grid-cols-4">
+    <nav className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-surface border-t border-border pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_-4px_rgb(0_0_0/0.08)]">
+      <div className="grid grid-cols-4 px-1.5 py-1.5 gap-1">
         {ITEMS.map(({ key, label, icon: Icon }) => {
           const active = isActive(key);
           return (
             <button
               key={key}
               onClick={() => goTo(key)}
-              className={`relative flex flex-col items-center justify-center gap-0.5 py-2.5 text-xs font-semibold transition ${
-                active ? "text-accent-dark" : "text-ink-muted"
+              className={`relative flex flex-col items-center justify-center gap-0.5 py-2 rounded-xl text-xs font-semibold transition ${
+                active ? "bg-accent-light text-accent" : "text-ink-muted"
               }`}
             >
               <Icon size={20} />
               {key === "carrinho" && carrinhoQtd > 0 && (
-                <span className="absolute top-1 right-[28%] bg-accent text-white text-[9px] font-bold rounded-full w-3.5 h-3.5 flex items-center justify-center">
+                <span className="absolute top-0.5 right-[22%] bg-accent text-white text-[9px] font-bold rounded-full w-3.5 h-3.5 flex items-center justify-center">
                   {carrinhoQtd}
                 </span>
               )}

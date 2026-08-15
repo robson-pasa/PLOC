@@ -13,6 +13,12 @@ import locacoesRoutes from "./routes/locacoes.js";
 import adminConfigRoutes from "./routes/admin-config.js";
 import uploadsRoutes from "./routes/uploads.js";
 
+// Rotas async sem try/catch rejeitam sem handler quando uma query falha (ex.: instabilidade
+// de conexão com o banco) — sem isso, o processo inteiro cai a cada soluço de rede.
+process.on("unhandledRejection", (err) => {
+  console.error("Rejeição não tratada:", err);
+});
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 
