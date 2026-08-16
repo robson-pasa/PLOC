@@ -70,6 +70,11 @@ router.get("/destaques", async (req, res) => {
   res.json(recentes.map(rowToListItem));
 });
 
+router.get("/aleatorios", async (req, res) => {
+  const { rows } = await pool.query(`${PUBLIC_LIST_SQL} ORDER BY RANDOM() LIMIT 4`);
+  res.json(rows.map(rowToListItem));
+});
+
 router.get("/", async (req, res) => {
   const { categoria, vendedor, busca } = req.query;
   const conditions = [];

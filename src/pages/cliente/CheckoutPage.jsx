@@ -7,13 +7,21 @@ import OtpInput from "../../components/OtpInput.jsx";
 const inputClass =
   "w-full rounded-lg border border-border bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent";
 
+const DIAS_POR_PLANO = { diaria: 1, semanal: 7, mensal: 30 };
+
+function diasSugeridos(carrinho) {
+  const planos = new Set(carrinho.itens.map((i) => i.plano || "diaria"));
+  if (planos.size === 1) return DIAS_POR_PLANO[[...planos][0]] || 1;
+  return 1;
+}
+
 export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onCheckoutComplete, setPage }) {
   const [clienteNomeCompleto, setClienteNomeCompleto] = useState("");
   const [clienteCpf, setClienteCpf] = useState("");
   const [tipoEntregaIda, setTipoEntregaIda] = useState("retirada");
   const [tipoEntregaVolta, setTipoEntregaVolta] = useState("cliente_devolve");
   const [enderecoEntrega, setEnderecoEntrega] = useState("");
-  const [dias, setDias] = useState(1);
+  const [dias, setDias] = useState(() => diasSugeridos(carrinho));
   const [contratos, setContratos] = useState({});
   const [aceitos, setAceitos] = useState({});
   const [frete, setFrete] = useState(null);

@@ -1,7 +1,14 @@
 import { Minus, Plus, Trash2, Package } from "lucide-react";
 import { formatMoney } from "../api.js";
 
+const PLANO_INFO = {
+  semanal: { dias: 7, label: "semana" },
+  mensal: { dias: 30, label: "mês" },
+};
+
 export default function CartItemRow({ item, onQuantidadeChange, onRemover }) {
+  const { dias, label } = PLANO_INFO[item.plano] || { dias: 1, label: "dia" };
+
   return (
     <div className="flex items-center gap-3 bg-surface border border-border rounded-xl p-3">
       <div className="w-14 h-14 rounded-lg bg-accent-light flex items-center justify-center overflow-hidden shrink-0">
@@ -13,7 +20,7 @@ export default function CartItemRow({ item, onQuantidadeChange, onRemover }) {
       </div>
       <div className="flex-1 min-w-0">
         <p className="text-sm font-semibold text-ink truncate">{item.titulo}</p>
-        <p className="text-xs text-ink-muted">{formatMoney(item.valorDiaria)}/dia</p>
+        <p className="text-xs text-ink-muted">{formatMoney(item.valorDiaria * dias)}/{label}</p>
       </div>
       <div className="flex items-center gap-1.5">
         <button

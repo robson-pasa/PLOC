@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Search, TrendingUp, Zap, Wrench, Sofa, Tv, Baby, ShoppingBag, Home as HomeIcon, Cog } from "lucide-react";
+import { Search, TrendingUp, Sparkles, Zap, Wrench, Sofa, Tv, Baby, ShoppingBag, Home as HomeIcon, Cog } from "lucide-react";
 import { apiJson } from "../../api.js";
 import ProductCard from "../../components/ProductCard.jsx";
 import BottomNav from "../../components/BottomNav.jsx";
@@ -17,10 +17,12 @@ const ICONES_CATEGORIA = {
 
 export default function HomePage({ setPage, onOpenProduto, onOpenCategoria, isAuthed, carrinhoQtd }) {
   const [destaques, setDestaques] = useState([]);
+  const [aleatorios, setAleatorios] = useState([]);
   const [categorias, setCategorias] = useState([]);
 
   useEffect(() => {
     apiJson("/produtos/destaques").then(setDestaques).catch(() => {});
+    apiJson("/produtos/aleatorios").then(setAleatorios).catch(() => {});
     apiJson("/categorias").then(setCategorias).catch(() => {});
   }, []);
 
@@ -86,6 +88,20 @@ export default function HomePage({ setPage, onOpenProduto, onOpenCategoria, isAu
             </h2>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
               {destaques.map((produto) => (
+                <ProductCard key={produto.id} produto={produto} onClick={() => onOpenProduto(produto.id)} />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {aleatorios.length > 0 && (
+          <div className="pt-8">
+            <h2 className="text-xl font-bold text-ink mb-4 flex items-center gap-2">
+              <Sparkles className="text-accent" size={20} />
+              Descubra
+            </h2>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              {aleatorios.map((produto) => (
                 <ProductCard key={produto.id} produto={produto} onClick={() => onOpenProduto(produto.id)} />
               ))}
             </div>

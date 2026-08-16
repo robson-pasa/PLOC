@@ -7,26 +7,40 @@ export default function ProductDetailPage({ produtoId, onBack, onCarrinhoAtualiz
   const [produto, setProduto] = useState(null);
   const [erro, setErro] = useState("");
   const [quantidade, setQuantidade] = useState(1);
+  const [plano, setPlano] = useState("diaria");
   const [aviso, setAviso] = useState("");
 
   useEffect(() => {
     setProduto(null);
+    setPlano("diaria");
     apiJson(`/produtos/${produtoId}`)
       .then(setProduto)
       .catch(() => setErro("Não foi possível carregar esse produto."));
   }, [produtoId]);
 
+  const PLANOS = {
+    diaria: { label: "Diária", dias: 1, valorTotal: produto?.valorDiaria },
+    semanal: { label: "Semanal", dias: 7, valorTotal: produto?.valorSemanal },
+    mensal: { label: "Mensal", dias: 30, valorTotal: produto?.valorMensal },
+  };
+
+  function montarItemCarrinho() {
+    const { dias, valorTotal } = PLANOS[plano];
+    return {
+      produtoId: produto.id,
+      titulo: produto.titulo,
+      valorDiaria: valorTotal / dias,
+      plano,
+      capaPath: produto.fotos[0]?.path || null,
+      vendedorId: produto.vendedorId,
+      vendedorNome: produto.vendedorNome,
+      quantidade,
+    };
+  }
+
   function adicionar() {
     try {
-      adicionarAoCarrinho({
-        produtoId: produto.id,
-        titulo: produto.titulo,
-        valorDiaria: produto.valorDiaria,
-        capaPath: produto.fotos[0]?.path || null,
-        vendedorId: produto.vendedorId,
-        vendedorNome: produto.vendedorNome,
-        quantidade,
-      });
+      adicionarAoCarrinho(montarItemCarrinho());
       onCarrinhoAtualizado();
       setAviso("Adicionado ao carrinho!");
       setTimeout(() => setAviso(""), 2000);
@@ -37,15 +51,7 @@ export default function ProductDetailPage({ produtoId, onBack, onCarrinhoAtualiz
         );
         if (trocar) {
           localStorage.removeItem("ploc_carrinho");
-          adicionarAoCarrinho({
-            produtoId: produto.id,
-            titulo: produto.titulo,
-            valorDiaria: produto.valorDiaria,
-            capaPath: produto.fotos[0]?.path || null,
-            vendedorId: produto.vendedorId,
-            vendedorNome: produto.vendedorNome,
-            quantidade,
-          });
+          adicionarAoCarrinho(montarItemCarrinho());
           onCarrinhoAtualizado();
         }
       }
@@ -85,18 +91,25 @@ export default function ProductDetailPage({ produtoId, onBack, onCarrinhoAtualiz
         <h1 className="text-2xl font-extrabold text-ink mt-2 mb-4">{produto.titulo}</h1>
 
         <div className="grid grid-cols-3 gap-2 mb-5">
-          <div className="rounded-xl bg-accent text-white px-3 py-2.5 text-center shadow-pop">
-            <p className="text-[11px] font-semibold uppercase opacity-90">Diária</p>
-            <p className="text-lg font-extrabold leading-tight">{formatMoney(produto.valorDiaria)}</p>
-          </div>
-          <div className="rounded-xl bg-accent-light px-3 py-2.5 text-center">
-            <p className="text-[11px] font-semibold uppercase text-accent-dark opacity-90">Semanal</p>
-            <p className="text-lg font-extrabold leading-tight text-accent-dark">{formatMoney(produto.valorSemanal)}</p>
-          </div>
-          <div className="rounded-xl bg-accent-light px-3 py-2.5 text-center">
-            <p className="text-[11px] font-semibold uppercase text-accent-dark opacity-90">Mensal</p>
-            <p className="text-lg font-extrabold leading-tight text-accent-dark">{formatMoney(produto.valorMensal)}</p>
-          </div>
+          {Object.entries(PLANOS).map(([chave, info]) => {
+            const selecionado = plano === chave;
+            return (
+              <button
+                key={chave}
+                type="button"
+                onClick={() => setPlano(chave)}
+                aria-pressed={selecionado}
+                className={`rounded-xl px-3 py-2.5 text-center transition ${
+                  selecionado
+                    ? "bg-accent text-white shadow-pop ring-2 ring-accent ring-offset-1"
+                    : "bg-accent-light text-accent-dark hover:brightness-95"
+                }`}
+              >
+                <p className="text-[11px] font-semibold uppercase opacity-90">{info.label}</p>
+                <p className="text-lg font-extrabold leading-tight">{formatMoney(info.valorTotal)}</p>
+              </button>
+            );
+          })}
         </div>
 
         {produto.descricao && <p className="text-ink mb-4 whitespace-pre-line">{produto.descricao}</p>}
