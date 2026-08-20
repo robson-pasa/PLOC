@@ -15,16 +15,22 @@ const ICONES_CATEGORIA = {
   Casa: HomeIcon,
 };
 
-export default function HomePage({ setPage, onOpenProduto, onOpenCategoria, isAuthed, carrinhoQtd }) {
+export default function HomePage({ setPage, onOpenProduto, onOpenCategoria, onBuscar, isAuthed, carrinhoQtd }) {
   const [destaques, setDestaques] = useState([]);
   const [aleatorios, setAleatorios] = useState([]);
   const [categorias, setCategorias] = useState([]);
+  const [busca, setBusca] = useState("");
 
   useEffect(() => {
     apiJson("/produtos/destaques").then(setDestaques).catch(() => {});
     apiJson("/produtos/aleatorios").then(setAleatorios).catch(() => {});
     apiJson("/categorias").then(setCategorias).catch(() => {});
   }, []);
+
+  function handleBuscar(e) {
+    e.preventDefault();
+    onBuscar(busca.trim());
+  }
 
   return (
     <div className="pb-24 sm:pb-8">
@@ -41,14 +47,22 @@ export default function HomePage({ setPage, onOpenProduto, onOpenCategoria, isAu
           <p className="text-white/80 max-w-xl mx-auto mb-8 text-base sm:text-lg">
             Ferramentas, eletrônicos, equipamentos e muito mais, direto com quem já tem — perto de você.
           </p>
-          <div className="flex flex-wrap justify-center gap-3">
+          <form onSubmit={handleBuscar} className="max-w-lg mx-auto relative mb-4">
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-ink-muted" size={18} />
+            <input
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              placeholder="O que você precisa alugar hoje?"
+              className="w-full rounded-full border-0 bg-white pl-11 pr-28 py-3.5 text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-accent shadow-pop"
+            />
             <button
-              onClick={() => setPage("catalogo")}
-              className="inline-flex items-center gap-2 bg-accent hover:brightness-110 text-white font-bold px-7 py-3.5 rounded-full shadow-pop transition"
+              type="submit"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 bg-accent hover:brightness-110 text-white font-bold px-5 py-2 rounded-full transition"
             >
-              <Search size={18} />
-              Buscar produtos
+              Buscar
             </button>
+          </form>
+          <div className="flex flex-wrap justify-center gap-3">
             <button
               onClick={() => setPage("vendedorCadastro")}
               className="inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 ring-1 ring-white/30 text-white font-bold px-7 py-3.5 rounded-full transition"

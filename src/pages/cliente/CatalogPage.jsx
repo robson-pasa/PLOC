@@ -4,10 +4,10 @@ import { apiJson } from "../../api.js";
 import ProductCard from "../../components/ProductCard.jsx";
 import CategoryChip from "../../components/CategoryChip.jsx";
 
-export default function CatalogPage({ onOpenProduto, categoriaInicial }) {
+export default function CatalogPage({ onOpenProduto, categoriaInicial, buscaInicial }) {
   const [categorias, setCategorias] = useState([]);
   const [categoriaId, setCategoriaId] = useState(categoriaInicial || null);
-  const [busca, setBusca] = useState("");
+  const [busca, setBusca] = useState(buscaInicial || "");
   const [produtos, setProdutos] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -18,6 +18,10 @@ export default function CatalogPage({ onOpenProduto, categoriaInicial }) {
   useEffect(() => {
     setCategoriaId(categoriaInicial || null);
   }, [categoriaInicial]);
+
+  useEffect(() => {
+    if (buscaInicial) setBusca(buscaInicial);
+  }, [buscaInicial]);
 
   useEffect(() => {
     setLoading(true);

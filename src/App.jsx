@@ -36,6 +36,7 @@ export default function App() {
   const [carrinho, setCarrinho] = useState(getCarrinho);
   const [selectedProdutoId, setSelectedProdutoId] = useState(null);
   const [categoriaFiltro, setCategoriaFiltro] = useState(null);
+  const [buscaFiltro, setBuscaFiltro] = useState(null);
   const [selectedProdutoEditId, setSelectedProdutoEditId] = useState(null);
   const [checkoutResultado, setCheckoutResultado] = useState(null);
 
@@ -45,6 +46,7 @@ export default function App() {
 
   useEffect(() => {
     if (page !== "catalogo" && categoriaFiltro !== null) setCategoriaFiltro(null);
+    if (page !== "catalogo" && buscaFiltro !== null) setBuscaFiltro(null);
   }, [page]);
 
   function abrirProduto(id) {
@@ -54,6 +56,11 @@ export default function App() {
 
   function abrirCategoria(categoriaId) {
     setCategoriaFiltro(categoriaId);
+    setPage("catalogo");
+  }
+
+  function abrirBusca(termo) {
+    setBuscaFiltro(termo);
     setPage("catalogo");
   }
 
@@ -82,7 +89,7 @@ export default function App() {
   let content;
 
   if (page === "catalogo") {
-    content = <CatalogPage onOpenProduto={abrirProduto} categoriaInicial={categoriaFiltro} />;
+    content = <CatalogPage onOpenProduto={abrirProduto} categoriaInicial={categoriaFiltro} buscaInicial={buscaFiltro} />;
   } else if (page === "produto") {
     content = (
       <ProductDetailPage
@@ -120,7 +127,14 @@ export default function App() {
         }}
       />
     ) : (
-      <HomePage setPage={setPage} onOpenProduto={abrirProduto} onOpenCategoria={abrirCategoria} isAuthed={!!auth.role} carrinhoQtd={carrinhoQtd} />
+      <HomePage
+        setPage={setPage}
+        onOpenProduto={abrirProduto}
+        onOpenCategoria={abrirCategoria}
+        onBuscar={abrirBusca}
+        isAuthed={!!auth.role}
+        carrinhoQtd={carrinhoQtd}
+      />
     );
   } else if (page === "minhasLocacoes") {
     content =
@@ -167,6 +181,7 @@ export default function App() {
         setPage={setPage}
         onOpenProduto={abrirProduto}
         onOpenCategoria={abrirCategoria}
+        onBuscar={abrirBusca}
         isAuthed={!!auth.role}
         carrinhoQtd={carrinhoQtd}
       />
