@@ -2,8 +2,9 @@ import { Router } from "express";
 import multer from "multer";
 import { pool } from "../db.js";
 import { requireVendedor, requireAdmin } from "../auth.js";
-import { salvarArquivo, excluirArquivo } from "../storage/index.js";
+import { salvarArquivo, excluirArquivo, lerComoDataUrl } from "../storage/index.js";
 import { geocodificarEndereco } from "../frete.js";
+import { gerarDescricao, gerarContrato } from "../providers/ia.js";
 
 const uploadFotos = multer({
   storage: multer.memoryStorage(),
@@ -344,6 +345,60 @@ router.post("/:id/pausar", requireVendedor, async (req, res) => {
   );
   if (!rows.length) return res.status(404).json({ error: "Produto não encontrado." });
   res.json({ id: rows[0].id, status: "pausado" });
+});
+
+// ---------- IA (descrição e contrato a partir das fotos) ----------
+
+router.post("/:id/gerar-descricao", requireVendedor, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT p.id, c.nome AS categoria_nome FROM produtos p JOIN categorias c ON c.id = p.categoria_id WHERE p.id = $1 AND p.vendedor_id = $2`,
+    [req.params.id, req.user.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: "Produto não encontrado." });
+
+  const { rows: fotos } = await pool.query(
+    `SELECT arquivo_path FROM produto_fotos WHERE produto_id = $1 ORDER BY capa DESC, ordem`,
+    [req.params.id]
+  );
+  if (!fotos.length) return res.status(400).json({ error: "Envie pelo menos uma foto antes de gerar a descrição." });
+
+  try {
+    const fotosBase64 = await Promise.all(fotos.map((f) => lerComoDataUrl(f.arquivo_path)));
+    const resultado = await gerarDescricao({ fotosBase64, categoriaNome: rows[0].categoria_nome });
+    res.json(resultado);
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message || "Falha ao gerar descrição." });
+  }
+});
+
+router.post("/:id/gerar-contrato", requireVendedor, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT p.id, p.titulo, p.peso_kg, p.volume_m3, c.nome AS categoria_nome
+     FROM produtos p JOIN categorias c ON c.id = p.categoria_id WHERE p.id = $1 AND p.vendedor_id = $2`,
+    [req.params.id, req.user.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: "Produto não encontrado." });
+
+  const { rows: fotos } = await pool.query(
+    `SELECT arquivo_path FROM produto_fotos WHERE produto_id = $1 ORDER BY capa DESC, ordem`,
+    [req.params.id]
+  );
+  if (!fotos.length) return res.status(400).json({ error: "Envie pelo menos uma foto antes de gerar o contrato." });
+
+  try {
+    const fotosBase64 = await Promise.all(fotos.map((f) => lerComoDataUrl(f.arquivo_path)));
+    const produto = rows[0];
+    const resultado = await gerarContrato({
+      fotosBase64,
+      titulo: produto.titulo,
+      categoriaNome: produto.categoria_nome,
+      pesoKg: produto.peso_kg,
+      volumeM3: produto.volume_m3,
+    });
+    res.json(resultado);
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message || "Falha ao gerar contrato." });
+  }
 });
 
 // ---------- Fotos e vídeo ----------

@@ -46,3 +46,12 @@ export async function statArquivo(relPath) {
 export async function excluirArquivo(relPath) {
   await fsp.rm(caminhoAbsoluto(relPath), { force: true });
 }
+
+const MIME_POR_EXT = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif" };
+
+export async function lerComoDataUrl(relPath) {
+  const buffer = await fsp.readFile(caminhoAbsoluto(relPath));
+  const ext = relPath.split(".").pop()?.toLowerCase();
+  const mime = MIME_POR_EXT[ext] || "image/jpeg";
+  return `data:${mime};base64,${buffer.toString("base64")}`;
+}
