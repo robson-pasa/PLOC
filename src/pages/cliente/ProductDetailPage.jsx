@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, MapPin, Weight, Box, Truck, ShoppingCart } from "lucide-react";
-import { apiJson, formatMoney, adicionarAoCarrinho } from "../../api.js";
+import { ArrowLeft, MapPin, Weight, Box, Truck, ShoppingCart, Clock } from "lucide-react";
+import { apiJson, formatMoney, adicionarAoCarrinho, formatarPrevisaoDespacho } from "../../api.js";
 import PhotoCarousel from "../../components/PhotoCarousel.jsx";
 
 export default function ProductDetailPage({ produtoId, onBack, onCarrinhoAtualizado, onIrParaCarrinho }) {
@@ -71,6 +71,8 @@ export default function ProductDetailPage({ produtoId, onBack, onCarrinhoAtualiz
 
   if (!produto) return <div className="max-w-3xl mx-auto px-4 py-10 text-ink-muted">Carregando...</div>;
 
+  const previsaoDespacho = formatarPrevisaoDespacho(produto.vendedorHorarioFuncionamento);
+
   return (
     <div className="max-w-3xl mx-auto px-4 py-8 pb-24">
       <button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-muted hover:text-ink mb-4">
@@ -132,6 +134,11 @@ export default function ProductDetailPage({ produtoId, onBack, onCarrinhoAtualiz
                 : "Este fornecedor faz entrega"
               : "Somente retirada no local"}
           </p>
+          {previsaoDespacho && (
+            <p className="flex items-center gap-1.5 col-span-2">
+              <Clock size={16} /> {previsaoDespacho}
+            </p>
+          )}
         </div>
 
         <div className="flex items-center gap-3 mb-4">

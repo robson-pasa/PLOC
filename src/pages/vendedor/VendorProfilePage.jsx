@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
-import { apiJson, formatMoney } from "../../api.js";
+import { apiJson, formatMoney, DIAS_SEMANA, horarioFuncionamentoPadrao } from "../../api.js";
 import AddressAutocomplete from "../../components/AddressAutocomplete.jsx";
 import DeliveryRadiusMap from "../../components/DeliveryRadiusMap.jsx";
 
@@ -11,6 +11,7 @@ export default function VendorProfilePage({ vendedorId }) {
   const [form, setForm] = useState(null);
   const [endereco, setEndereco] = useState(null);
   const [raioEntregaKm, setRaioEntregaKm] = useState(null);
+  const [horarioFuncionamento, setHorarioFuncionamento] = useState(null);
   const [repasses, setRepasses] = useState([]);
   const [salvo, setSalvo] = useState(false);
   const [erro, setErro] = useState("");
@@ -21,6 +22,7 @@ export default function VendorProfilePage({ vendedorId }) {
         setForm({ nomeFantasia: v.nomeFantasia, telefone: v.telefone, chavePix: v.chavePix || "" });
         setEndereco({ endereco: v.enderecoRetirada, lat: v.enderecoLat, lng: v.enderecoLng });
         setRaioEntregaKm(v.raioEntregaKm);
+        setHorarioFuncionamento(v.horarioFuncionamento || horarioFuncionamentoPadrao());
       })
       .catch(() => {});
     apiJson("/locacoes/vendedor/repasses").then(setRepasses).catch(() => {});
@@ -31,10 +33,20 @@ export default function VendorProfilePage({ vendedorId }) {
     setSalvo(false);
   }
 
+  function updateHorarioDia(indice, campo, valor) {
+    setHorarioFuncionamento((h) => h.map((d, i) => (i === indice ? { ...d, [campo]: valor } : d)));
+    setSalvo(false);
+  }
+
   async function salvar() {
     setErro("");
     if (!endereco?.lat) {
       setErro("Selecione o endereço de retirada na lista de sugestões.");
+      return;
+    }
+    const horaInvalido = horarioFuncionamento.some((d) => d.ativo && d.inicio >= d.fim);
+    if (horaInvalido) {
+      setErro("Em cada dia ativo, o horário de início precisa ser antes do horário de fim.");
       return;
     }
     try {
@@ -46,6 +58,7 @@ export default function VendorProfilePage({ vendedorId }) {
           enderecoRetiradaLat: endereco.lat,
           enderecoRetiradaLng: endereco.lng,
           raioEntregaKm,
+          horarioFuncionamento,
         }),
         headers: { "Content-Type": "application/json" },
       });
@@ -76,6 +89,44 @@ export default function VendorProfilePage({ vendedorId }) {
             <span className="block text-sm font-semibold text-ink mb-1">Chave PIX para receber pagamentos</span>
             <input className={inputClass} value={form.chavePix} onChange={(e) => update("chavePix", e.target.value)} />
           </label>
+
+          <div>
+            <span className="block text-sm font-semibold text-ink mb-1">Dias e horários de despacho</span>
+            <p className="text-xs text-ink-muted mb-2">
+              Marque os dias em que você despacha os produtos e o horário de expediente. O cliente vê essa previsão na
+              página do produto.
+            </p>
+            <div className="space-y-1.5">
+              {horarioFuncionamento.map((d, i) => (
+                <div key={i} className="flex items-center gap-2 bg-surface border border-border rounded-lg px-3 py-2">
+                  <label className="flex items-center gap-2 text-sm text-ink w-36 shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={d.ativo}
+                      onChange={(e) => updateHorarioDia(i, "ativo", e.target.checked)}
+                    />
+                    {DIAS_SEMANA[i]}
+                  </label>
+                  <input
+                    type="time"
+                    className="rounded-lg border border-border bg-white px-2 py-1 text-sm text-ink disabled:opacity-50"
+                    value={d.inicio}
+                    disabled={!d.ativo}
+                    onChange={(e) => updateHorarioDia(i, "inicio", e.target.value)}
+                  />
+                  <span className="text-ink-muted text-sm">às</span>
+                  <input
+                    type="time"
+                    className="rounded-lg border border-border bg-white px-2 py-1 text-sm text-ink disabled:opacity-50"
+                    value={d.fim}
+                    disabled={!d.ativo}
+                    onChange={(e) => updateHorarioDia(i, "fim", e.target.value)}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
           {erro && <p className="text-sm text-danger">{erro}</p>}
           {salvo && (
             <p className="text-sm text-secondary flex items-center gap-1.5">

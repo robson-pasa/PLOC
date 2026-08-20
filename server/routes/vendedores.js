@@ -34,7 +34,7 @@ router.get("/admin", requireAdmin, async (req, res) => {
 
 router.get("/me", requireVendedor, async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT id, nome_fantasia, cpf_cnpj, email, telefone, endereco_retirada, endereco_lat, endereco_lng, raio_entrega_km, chave_pix, status
+    `SELECT id, nome_fantasia, cpf_cnpj, email, telefone, endereco_retirada, endereco_lat, endereco_lng, raio_entrega_km, chave_pix, horario_funcionamento, status
      FROM vendedores WHERE id = $1`,
     [req.user.id]
   );
@@ -51,23 +51,48 @@ router.get("/me", requireVendedor, async (req, res) => {
     enderecoLng: v.endereco_lng,
     raioEntregaKm: v.raio_entrega_km ? Number(v.raio_entrega_km) : null,
     chavePix: v.chave_pix,
+    horarioFuncionamento: v.horario_funcionamento,
     status: v.status,
   });
 });
 
 router.get("/:id", async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT id, nome_fantasia, endereco_retirada FROM vendedores WHERE id = $1 AND status = 'aprovado'`,
+    `SELECT id, nome_fantasia, endereco_retirada, horario_funcionamento FROM vendedores WHERE id = $1 AND status = 'aprovado'`,
     [req.params.id]
   );
   if (!rows.length) return res.status(404).json({ error: "Vendedor não encontrado." });
   const v = rows[0];
-  res.json({ id: v.id, nomeFantasia: v.nome_fantasia, enderecoRetirada: v.endereco_retirada });
+  res.json({
+    id: v.id,
+    nomeFantasia: v.nome_fantasia,
+    enderecoRetirada: v.endereco_retirada,
+    horarioFuncionamento: v.horario_funcionamento,
+  });
 });
 
+function horarioFuncionamentoValido(horario) {
+  if (!Array.isArray(horario) || horario.length !== 7) return false;
+  const horaValida = /^([01]\d|2[0-3]):[0-5]\d$/;
+  return horario.every(
+    (d) =>
+      d &&
+      typeof d.ativo === "boolean" &&
+      (!d.ativo || (horaValida.test(d.inicio) && horaValida.test(d.fim) && d.inicio < d.fim))
+  );
+}
+
 router.patch("/:id", requireVendedorDonoOuAdmin, async (req, res) => {
-  const { nomeFantasia, telefone, enderecoRetirada, enderecoRetiradaLat, enderecoRetiradaLng, raioEntregaKm, chavePix } =
-    req.body || {};
+  const {
+    nomeFantasia,
+    telefone,
+    enderecoRetirada,
+    enderecoRetiradaLat,
+    enderecoRetiradaLng,
+    raioEntregaKm,
+    chavePix,
+    horarioFuncionamento,
+  } = req.body || {};
   const sets = [];
   const params = [];
 
@@ -86,6 +111,13 @@ router.patch("/:id", requireVendedorDonoOuAdmin, async (req, res) => {
   if (chavePix !== undefined) {
     params.push(chavePix);
     sets.push(`chave_pix = $${params.length}`);
+  }
+  if (horarioFuncionamento !== undefined) {
+    if (horarioFuncionamento !== null && !horarioFuncionamentoValido(horarioFuncionamento)) {
+      return res.status(400).json({ error: "Horário de funcionamento inválido." });
+    }
+    params.push(horarioFuncionamento === null ? null : JSON.stringify(horarioFuncionamento));
+    sets.push(`horario_funcionamento = $${params.length}`);
   }
   if (enderecoRetirada !== undefined) {
     params.push(enderecoRetirada);

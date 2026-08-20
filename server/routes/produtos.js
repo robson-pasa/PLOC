@@ -111,7 +111,7 @@ router.get("/:id", async (req, res) => {
     `SELECT p.*, c.nome AS categoria_nome, v.nome_fantasia AS vendedor_nome,
             v.cpf_cnpj AS vendedor_cpf_cnpj, v.telefone AS vendedor_telefone,
             v.endereco_retirada AS vendedor_endereco, v.endereco_lat AS vendedor_lat, v.endereco_lng AS vendedor_lng,
-            v.raio_entrega_km AS vendedor_raio_entrega_km
+            v.raio_entrega_km AS vendedor_raio_entrega_km, v.horario_funcionamento AS vendedor_horario_funcionamento
      FROM produtos p
      JOIN vendedores v ON v.id = p.vendedor_id AND v.status = 'aprovado'
      JOIN categorias c ON c.id = p.categoria_id
@@ -149,6 +149,7 @@ router.get("/:id", async (req, res) => {
     vendedorNome: p.vendedor_nome,
     vendedorCpfCnpj: p.vendedor_cpf_cnpj,
     vendedorTelefone: p.vendedor_telefone,
+    vendedorHorarioFuncionamento: p.vendedor_horario_funcionamento,
     enderecoRetirada,
     enderecoLat: lat,
     enderecoLng: lng,

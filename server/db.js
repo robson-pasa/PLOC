@@ -28,6 +28,7 @@ export async function initDb() {
       endereco_lng DOUBLE PRECISION,
       raio_entrega_km NUMERIC(6,1),
       chave_pix TEXT,
+      horario_funcionamento JSONB,
       status TEXT NOT NULL DEFAULT 'pendente' CHECK (status IN ('pendente','aprovado','rejeitado','suspenso')),
       created_at BIGINT NOT NULL,
       updated_at BIGINT NOT NULL
@@ -35,6 +36,8 @@ export async function initDb() {
   `);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_vendedores_status ON vendedores (status);`);
   await pool.query(`ALTER TABLE vendedores ADD COLUMN IF NOT EXISTS raio_entrega_km NUMERIC(6,1);`);
+  // Dias e horários de despacho, usados pra estimar quando o pedido sai pro cliente.
+  await pool.query(`ALTER TABLE vendedores ADD COLUMN IF NOT EXISTS horario_funcionamento JSONB;`);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS categorias (

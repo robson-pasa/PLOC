@@ -56,6 +56,64 @@ export function formatMoney(valor) {
   return Number(valor || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
+// ---------- Horário de funcionamento do fornecedor (dias/horas de despacho) ----------
+
+export const DIAS_SEMANA = [
+  "Domingo",
+  "Segunda-feira",
+  "Terça-feira",
+  "Quarta-feira",
+  "Quinta-feira",
+  "Sexta-feira",
+  "Sábado",
+];
+
+export function horarioFuncionamentoPadrao() {
+  return Array.from({ length: 7 }, () => ({ ativo: false, inicio: "08:00", fim: "18:00" }));
+}
+
+function paraMinutos(hhmm) {
+  const [h, m] = (hhmm || "0:0").split(":").map(Number);
+  return h * 60 + m;
+}
+
+// A partir do horário de funcionamento do fornecedor, acha o próximo dia em que ele despacha
+// (hoje, se ainda estiver dentro do expediente; senão o próximo dia ativo dentro de 7 dias).
+export function calcularPrevisaoDespacho(horarioFuncionamento, agora = new Date()) {
+  if (!Array.isArray(horarioFuncionamento) || horarioFuncionamento.length !== 7) return null;
+  if (!horarioFuncionamento.some((d) => d?.ativo)) return null;
+
+  const minutosAgora = agora.getHours() * 60 + agora.getMinutes();
+
+  for (let i = 0; i < 7; i++) {
+    const diaIndice = (agora.getDay() + i) % 7;
+    const dia = horarioFuncionamento[diaIndice];
+    if (!dia?.ativo) continue;
+    if (i === 0 && minutosAgora >= paraMinutos(dia.fim)) continue; // já fechou hoje
+
+    const data = new Date(agora);
+    data.setDate(data.getDate() + i);
+    return {
+      diaIndice,
+      diaSemana: DIAS_SEMANA[diaIndice],
+      hoje: i === 0,
+      amanha: i === 1,
+      inicio: dia.inicio,
+      fim: dia.fim,
+      data,
+    };
+  }
+  return null;
+}
+
+export function formatarPrevisaoDespacho(horarioFuncionamento, agora = new Date()) {
+  const previsao = calcularPrevisaoDespacho(horarioFuncionamento, agora);
+  if (!previsao) return null;
+  const dataFmt = previsao.data.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+  const quando = previsao.hoje ? "hoje" : previsao.amanha ? "amanhã" : previsao.diaSemana.toLowerCase();
+  return `Despacho ${quando} (${dataFmt}), das ${previsao.inicio} às ${previsao.fim}`;
+}
+
 // Espelha server/contrato.js — só pra pré-visualização antes do checkout.
 // O servidor sempre monta a versão oficial de novo na hora de gravar.
 export function montarContratoPreview({ vendedorNome, vendedorCpfCnpj, vendedorTelefone, produtoTitulo, contratoTexto, clienteNomeCompleto, clienteCpf, dias, valorDiaria }) {

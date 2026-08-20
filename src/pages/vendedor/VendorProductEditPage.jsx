@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, UploadCloud, Star, X, Video, Sparkles, Loader2 } from "lucide-react";
-import { apiJson } from "../../api.js";
+import { ArrowLeft, UploadCloud, Star, X, Video, Sparkles, Loader2, Clock } from "lucide-react";
+import { apiJson, formatarPrevisaoDespacho } from "../../api.js";
 import AddressAutocomplete from "../../components/AddressAutocomplete.jsx";
 import DeliveryRadiusMap from "../../components/DeliveryRadiusMap.jsx";
 
@@ -37,6 +37,7 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
   const [endereco, setEndereco] = useState(null);
   const [raioEntregaKmOverride, setRaioEntregaKmOverride] = useState(null);
   const [enderecoVendedor, setEnderecoVendedor] = useState(null);
+  const [horarioFuncionamentoVendedor, setHorarioFuncionamentoVendedor] = useState(null);
   const [categorias, setCategorias] = useState([]);
   const [categoriaInicial, setCategoriaInicial] = useState("");
   const [fotos, setFotos] = useState([]);
@@ -51,7 +52,10 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
   useEffect(() => {
     apiJson("/categorias").then(setCategorias).catch(() => {});
     apiJson("/vendedores/me")
-      .then((v) => setEnderecoVendedor({ endereco: v.enderecoRetirada, lat: v.enderecoLat, lng: v.enderecoLng }))
+      .then((v) => {
+        setEnderecoVendedor({ endereco: v.enderecoRetirada, lat: v.enderecoLat, lng: v.enderecoLng });
+        setHorarioFuncionamentoVendedor(v.horarioFuncionamento);
+      })
       .catch(() => {});
   }, []);
 
@@ -351,6 +355,18 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
           <input type="checkbox" checked={form.aceitaEntrega} onChange={(e) => update("aceitaEntrega", e.target.checked)} />
           Faço entrega deste produto (além de retirada no local)
         </label>
+        {(() => {
+          const previsao = formatarPrevisaoDespacho(horarioFuncionamentoVendedor);
+          return previsao ? (
+            <p className="flex items-center gap-1.5 text-sm text-ink-muted bg-surface border border-border rounded-lg px-3 py-2">
+              <Clock size={16} /> É assim que o cliente vai ver a previsão: "{previsao}"
+            </p>
+          ) : (
+            <p className="text-xs text-ink-muted">
+              Configure os dias e horários de despacho no seu perfil pra mostrar a previsão de entrega ao cliente.
+            </p>
+          );
+        })()}
         <AddressAutocomplete
           value={endereco}
           onSelect={setEndereco}
