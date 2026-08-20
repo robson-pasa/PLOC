@@ -36,6 +36,16 @@ const PUBLIC_LIST_SQL = `
   WHERE p.status = 'publicado'
 `;
 
+function normalizarBusca(texto) {
+  return Array.from(texto.normalize("NFD"))
+    .filter((ch) => {
+      const code = ch.codePointAt(0);
+      return code < 0x300 || code > 0x36f;
+    })
+    .join("")
+    .toLowerCase();
+}
+
 function rowToListItem(r) {
   return {
     id: r.id,
@@ -88,13 +98,12 @@ router.get("/", async (req, res) => {
     params.push(vendedor);
     conditions.push(`p.vendedor_id = $${params.length}`);
   }
-  if (busca) {
-    params.push(`%${busca}%`);
-    conditions.push(`p.titulo ILIKE $${params.length}`);
-  }
   const extra = conditions.length ? ` AND ${conditions.join(" AND ")}` : "";
   const { rows } = await pool.query(`${PUBLIC_LIST_SQL}${extra} ORDER BY p.titulo`, params);
-  res.json(rows.map(rowToListItem));
+  const itens = rows.map(rowToListItem);
+  if (!busca) return res.json(itens);
+  const termo = normalizarBusca(busca);
+  res.json(itens.filter((p) => normalizarBusca(p.titulo).includes(termo)));
 });
 
 router.get("/:id", async (req, res) => {
