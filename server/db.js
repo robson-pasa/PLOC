@@ -26,6 +26,7 @@ export async function initDb() {
       endereco_retirada TEXT NOT NULL,
       endereco_lat DOUBLE PRECISION,
       endereco_lng DOUBLE PRECISION,
+      raio_entrega_km NUMERIC(6,1),
       chave_pix TEXT,
       status TEXT NOT NULL DEFAULT 'pendente' CHECK (status IN ('pendente','aprovado','rejeitado','suspenso')),
       created_at BIGINT NOT NULL,
@@ -33,6 +34,7 @@ export async function initDb() {
     );
   `);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_vendedores_status ON vendedores (status);`);
+  await pool.query(`ALTER TABLE vendedores ADD COLUMN IF NOT EXISTS raio_entrega_km NUMERIC(6,1);`);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS categorias (
@@ -60,6 +62,7 @@ export async function initDb() {
       endereco_retirada_override TEXT,
       endereco_lat DOUBLE PRECISION,
       endereco_lng DOUBLE PRECISION,
+      raio_entrega_km_override NUMERIC(6,1),
       contrato_texto TEXT,
       video_path TEXT,
       status TEXT NOT NULL DEFAULT 'rascunho' CHECK (status IN ('rascunho','publicado','pausado')),
@@ -78,6 +81,7 @@ export async function initDb() {
   await pool.query(`ALTER TABLE produtos ALTER COLUMN volume_m3 DROP NOT NULL;`);
   await pool.query(`ALTER TABLE produtos ALTER COLUMN quantidade_total DROP NOT NULL;`);
   await pool.query(`ALTER TABLE produtos ALTER COLUMN valor_diaria DROP NOT NULL;`);
+  await pool.query(`ALTER TABLE produtos ADD COLUMN IF NOT EXISTS raio_entrega_km_override NUMERIC(6,1);`);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS produto_fotos (

@@ -125,7 +125,12 @@ export default function ProductDetailPage({ produtoId, onBack, onCarrinhoAtualiz
             <MapPin size={16} /> {produto.vendedorNome} — {produto.enderecoRetirada}
           </p>
           <p className="flex items-center gap-1.5 col-span-2">
-            <Truck size={16} /> {produto.aceitaEntrega ? "Este fornecedor faz entrega" : "Somente retirada no local"}
+            <Truck size={16} />
+            {produto.aceitaEntrega
+              ? produto.raioEntregaKm
+                ? `Este fornecedor faz entrega (até ${produto.raioEntregaKm} km)`
+                : "Este fornecedor faz entrega"
+              : "Somente retirada no local"}
           </p>
         </div>
 

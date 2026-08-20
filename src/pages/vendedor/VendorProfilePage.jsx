@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { apiJson, formatMoney } from "../../api.js";
 import AddressAutocomplete from "../../components/AddressAutocomplete.jsx";
+import DeliveryRadiusMap from "../../components/DeliveryRadiusMap.jsx";
 
 const inputClass =
   "w-full rounded-lg border border-border bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent";
@@ -9,6 +10,7 @@ const inputClass =
 export default function VendorProfilePage({ vendedorId }) {
   const [form, setForm] = useState(null);
   const [endereco, setEndereco] = useState(null);
+  const [raioEntregaKm, setRaioEntregaKm] = useState(null);
   const [repasses, setRepasses] = useState([]);
   const [salvo, setSalvo] = useState(false);
   const [erro, setErro] = useState("");
@@ -18,6 +20,7 @@ export default function VendorProfilePage({ vendedorId }) {
       .then((v) => {
         setForm({ nomeFantasia: v.nomeFantasia, telefone: v.telefone, chavePix: v.chavePix || "" });
         setEndereco({ endereco: v.enderecoRetirada, lat: v.enderecoLat, lng: v.enderecoLng });
+        setRaioEntregaKm(v.raioEntregaKm);
       })
       .catch(() => {});
     apiJson("/locacoes/vendedor/repasses").then(setRepasses).catch(() => {});
@@ -42,6 +45,7 @@ export default function VendorProfilePage({ vendedorId }) {
           enderecoRetirada: endereco.endereco,
           enderecoRetiradaLat: endereco.lat,
           enderecoRetiradaLng: endereco.lng,
+          raioEntregaKm,
         }),
         headers: { "Content-Type": "application/json" },
       });
@@ -67,6 +71,7 @@ export default function VendorProfilePage({ vendedorId }) {
             <input className={inputClass} value={form.telefone} onChange={(e) => update("telefone", e.target.value)} />
           </label>
           <AddressAutocomplete value={endereco} onSelect={setEndereco} label="Endereço de retirada" />
+          <DeliveryRadiusMap origem={endereco} raioKm={raioEntregaKm} onChange={setRaioEntregaKm} />
           <label className="block">
             <span className="block text-sm font-semibold text-ink mb-1">Chave PIX para receber pagamentos</span>
             <input className={inputClass} value={form.chavePix} onChange={(e) => update("chavePix", e.target.value)} />

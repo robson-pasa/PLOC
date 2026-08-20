@@ -110,7 +110,8 @@ router.get("/:id", async (req, res) => {
   const { rows } = await pool.query(
     `SELECT p.*, c.nome AS categoria_nome, v.nome_fantasia AS vendedor_nome,
             v.cpf_cnpj AS vendedor_cpf_cnpj, v.telefone AS vendedor_telefone,
-            v.endereco_retirada AS vendedor_endereco, v.endereco_lat AS vendedor_lat, v.endereco_lng AS vendedor_lng
+            v.endereco_retirada AS vendedor_endereco, v.endereco_lat AS vendedor_lat, v.endereco_lng AS vendedor_lng,
+            v.raio_entrega_km AS vendedor_raio_entrega_km
      FROM produtos p
      JOIN vendedores v ON v.id = p.vendedor_id AND v.status = 'aprovado'
      JOIN categorias c ON c.id = p.categoria_id
@@ -128,6 +129,7 @@ router.get("/:id", async (req, res) => {
   const enderecoRetirada = p.endereco_retirada_override || p.vendedor_endereco;
   const lat = p.endereco_lat ?? p.vendedor_lat;
   const lng = p.endereco_lng ?? p.vendedor_lng;
+  const raioEntregaKm = p.raio_entrega_km_override ?? p.vendedor_raio_entrega_km;
 
   res.json({
     id: p.id,
@@ -150,6 +152,7 @@ router.get("/:id", async (req, res) => {
     enderecoRetirada,
     enderecoLat: lat,
     enderecoLng: lng,
+    raioEntregaKm: raioEntregaKm != null ? Number(raioEntregaKm) : null,
     fotos: fotos.map((f) => ({ id: f.id, path: f.arquivo_path, capa: f.capa })),
   });
 });
@@ -201,6 +204,9 @@ router.get("/vendedor/:id/editar", requireVendedor, async (req, res) => {
     valorMensal: p.valor_mensal ? Number(p.valor_mensal) : "",
     aceitaEntrega: p.aceita_entrega,
     enderecoRetiradaOverride: p.endereco_retirada_override || "",
+    enderecoLat: p.endereco_lat,
+    enderecoLng: p.endereco_lng,
+    raioEntregaKmOverride: p.raio_entrega_km_override != null ? Number(p.raio_entrega_km_override) : null,
     contratoTexto: p.contrato_texto || "",
     status: p.status,
     videoPath: p.video_path,
@@ -219,6 +225,7 @@ const CAMPOS_PRODUTO = {
   valorSemanal: "valor_semanal",
   valorMensal: "valor_mensal",
   aceitaEntrega: "aceita_entrega",
+  raioEntregaKmOverride: "raio_entrega_km_override",
   contratoTexto: "contrato_texto",
 };
 
@@ -260,7 +267,15 @@ router.patch("/:id", requireVendedor, async (req, res) => {
   const body = req.body || {};
   const sets = [];
   const params = [];
-  const OPCIONAIS_NUMERICOS = new Set(["valorSemanal", "valorMensal", "pesoKg", "volumeM3", "quantidadeTotal", "valorDiaria"]);
+  const OPCIONAIS_NUMERICOS = new Set([
+    "valorSemanal",
+    "valorMensal",
+    "pesoKg",
+    "volumeM3",
+    "quantidadeTotal",
+    "valorDiaria",
+    "raioEntregaKmOverride",
+  ]);
   for (const [key, coluna] of Object.entries(CAMPOS_PRODUTO)) {
     if (body[key] !== undefined) {
       const valor = OPCIONAIS_NUMERICOS.has(key) && body[key] === "" ? null : body[key];

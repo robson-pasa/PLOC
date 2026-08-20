@@ -34,7 +34,7 @@ router.get("/admin", requireAdmin, async (req, res) => {
 
 router.get("/me", requireVendedor, async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT id, nome_fantasia, cpf_cnpj, email, telefone, endereco_retirada, endereco_lat, endereco_lng, chave_pix, status
+    `SELECT id, nome_fantasia, cpf_cnpj, email, telefone, endereco_retirada, endereco_lat, endereco_lng, raio_entrega_km, chave_pix, status
      FROM vendedores WHERE id = $1`,
     [req.user.id]
   );
@@ -49,6 +49,7 @@ router.get("/me", requireVendedor, async (req, res) => {
     enderecoRetirada: v.endereco_retirada,
     enderecoLat: v.endereco_lat,
     enderecoLng: v.endereco_lng,
+    raioEntregaKm: v.raio_entrega_km ? Number(v.raio_entrega_km) : null,
     chavePix: v.chave_pix,
     status: v.status,
   });
@@ -65,7 +66,8 @@ router.get("/:id", async (req, res) => {
 });
 
 router.patch("/:id", requireVendedorDonoOuAdmin, async (req, res) => {
-  const { nomeFantasia, telefone, enderecoRetirada, enderecoRetiradaLat, enderecoRetiradaLng, chavePix } = req.body || {};
+  const { nomeFantasia, telefone, enderecoRetirada, enderecoRetiradaLat, enderecoRetiradaLng, raioEntregaKm, chavePix } =
+    req.body || {};
   const sets = [];
   const params = [];
 
@@ -76,6 +78,10 @@ router.patch("/:id", requireVendedorDonoOuAdmin, async (req, res) => {
   if (telefone !== undefined) {
     params.push(telefone);
     sets.push(`telefone = $${params.length}`);
+  }
+  if (raioEntregaKm !== undefined) {
+    params.push(raioEntregaKm === "" || raioEntregaKm === null ? null : raioEntregaKm);
+    sets.push(`raio_entrega_km = $${params.length}`);
   }
   if (chavePix !== undefined) {
     params.push(chavePix);

@@ -34,8 +34,18 @@ router.post("/login", async (req, res) => {
 // ---------- Cadastro de vendedor ----------
 
 router.post("/vendedor/cadastro", async (req, res) => {
-  const { nomeFantasia, cpfCnpj, email, senha, telefone, enderecoRetirada, enderecoRetiradaLat, enderecoRetiradaLng, chavePix } =
-    req.body || {};
+  const {
+    nomeFantasia,
+    cpfCnpj,
+    email,
+    senha,
+    telefone,
+    enderecoRetirada,
+    enderecoRetiradaLat,
+    enderecoRetiradaLng,
+    raioEntregaKm,
+    chavePix,
+  } = req.body || {};
   if (!nomeFantasia || !cpfCnpj || !email || !senha || !telefone || !enderecoRetirada) {
     return res.status(400).json({ error: "Preencha todos os campos obrigatórios." });
   }
@@ -60,9 +70,9 @@ router.post("/vendedor/cadastro", async (req, res) => {
   const senhaHash = await hashPassword(senha);
   const now = Date.now();
   const { rows } = await pool.query(
-    `INSERT INTO vendedores (nome_fantasia, cpf_cnpj, email, senha_hash, telefone, endereco_retirada, endereco_lat, endereco_lng, chave_pix, status, created_at, updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'pendente',$10,$10) RETURNING id`,
-    [nomeFantasia, cpfCnpj, email, senhaHash, telefone, enderecoRetirada, lat, lng, chavePix || null, now]
+    `INSERT INTO vendedores (nome_fantasia, cpf_cnpj, email, senha_hash, telefone, endereco_retirada, endereco_lat, endereco_lng, raio_entrega_km, chave_pix, status, created_at, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pendente',$11,$11) RETURNING id`,
+    [nomeFantasia, cpfCnpj, email, senhaHash, telefone, enderecoRetirada, lat, lng, raioEntregaKm || null, chavePix || null, now]
   );
   res.status(201).json({ id: rows[0].id });
 });

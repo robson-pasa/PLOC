@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { pool } from "../db.js";
-import { calcularFrete, geocodificarEndereco, buscarEnderecos } from "../frete.js";
+import { calcularFrete, geocodificarEndereco, buscarEnderecos, distanciaExcedeRaio } from "../frete.js";
 
 const router = Router();
 
@@ -25,8 +25,9 @@ router.post("/calcular", async (req, res) => {
 
   const produtoIds = itens.map((i) => i.produtoId);
   const { rows } = await pool.query(
-    `SELECT p.id, p.peso_kg, p.volume_m3, p.aceita_entrega,
-            COALESCE(p.endereco_lat, v.endereco_lat) AS lat, COALESCE(p.endereco_lng, v.endereco_lng) AS lng
+    `SELECT p.id, p.titulo, p.peso_kg, p.volume_m3, p.aceita_entrega, p.raio_entrega_km_override,
+            COALESCE(p.endereco_lat, v.endereco_lat) AS lat, COALESCE(p.endereco_lng, v.endereco_lng) AS lng,
+            v.raio_entrega_km AS vendedor_raio_entrega_km
      FROM produtos p JOIN vendedores v ON v.id = p.vendedor_id
      WHERE p.id = ANY($1::int[]) AND p.status = 'publicado' AND v.status = 'aprovado'`,
     [produtoIds]
@@ -47,6 +48,22 @@ router.post("/calcular", async (req, res) => {
       if (!enderecoEntrega) return res.status(400).json({ error: "Informe o endereço de entrega." });
       destino = await geocodificarEndereco(enderecoEntrega);
       if (!destino) return res.status(400).json({ error: "Não foi possível localizar esse endereço." });
+    }
+
+    for (const r of rows) {
+      const raioMaximoKm = r.raio_entrega_km_override ?? r.vendedor_raio_entrega_km;
+      const distancia = distanciaExcedeRaio({
+        origemLat: r.lat,
+        origemLng: r.lng,
+        destinoLat: destino.lat,
+        destinoLng: destino.lng,
+        raioMaximoKm,
+      });
+      if (distancia) {
+        return res.status(400).json({
+          error: `"${r.titulo}" não entrega nesse endereço (raio máximo: ${raioMaximoKm} km, distância: ${distancia} km).`,
+        });
+      }
     }
   }
 

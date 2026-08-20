@@ -2,6 +2,7 @@ import { useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { postJson } from "../../api.js";
 import AddressAutocomplete from "../../components/AddressAutocomplete.jsx";
+import DeliveryRadiusMap from "../../components/DeliveryRadiusMap.jsx";
 
 const EMPTY = {
   nomeFantasia: "",
@@ -27,6 +28,7 @@ function Field({ label, children }) {
 export default function VendorSignupPage({ setPage }) {
   const [form, setForm] = useState(EMPTY);
   const [endereco, setEndereco] = useState(null);
+  const [raioEntregaKm, setRaioEntregaKm] = useState(null);
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState("");
   const [feito, setFeito] = useState(false);
@@ -49,6 +51,7 @@ export default function VendorSignupPage({ setPage }) {
         enderecoRetirada: endereco.endereco,
         enderecoRetiradaLat: endereco.lat,
         enderecoRetiradaLng: endereco.lng,
+        raioEntregaKm,
       });
       setFeito(true);
     } catch (err) {
@@ -95,6 +98,7 @@ export default function VendorSignupPage({ setPage }) {
           <input required className={inputClass} value={form.telefone} onChange={(e) => update("telefone", e.target.value)} />
         </Field>
         <AddressAutocomplete value={endereco} onSelect={setEndereco} label="Endereço de retirada dos produtos" />
+        <DeliveryRadiusMap origem={endereco} raioKm={raioEntregaKm} onChange={setRaioEntregaKm} />
         <Field label="Chave PIX para receber os pagamentos">
           <input className={inputClass} value={form.chavePix} onChange={(e) => update("chavePix", e.target.value)} />
         </Field>

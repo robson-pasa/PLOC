@@ -39,6 +39,14 @@ function arred(v) {
   return Math.round(v * 100) / 100;
 }
 
+// Devolve a distância (km) se ela exceder o raio máximo, ou null se estiver dentro do raio (ou sem raio configurado).
+export function distanciaExcedeRaio({ origemLat, origemLng, destinoLat, destinoLng, raioMaximoKm }) {
+  if (raioMaximoKm == null || destinoLat == null || destinoLng == null) return null;
+  const distanciaKm = haversineKm(origemLat, origemLng, destinoLat, destinoLng);
+  if (distanciaKm <= Number(raioMaximoKm)) return null;
+  return Math.round(distanciaKm * 10) / 10;
+}
+
 export function calcularFrete({ origemLat, origemLng, destinoLat, destinoLng, pesoKg, volumeM3, quantidade, config }) {
   const valorBase = Number(config.frete_taxa_base);
   if ([origemLat, origemLng, destinoLat, destinoLng].some((v) => v === null || v === undefined)) {

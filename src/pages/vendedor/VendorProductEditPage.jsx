@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, UploadCloud, Star, X, Video, Sparkles, Loader2 } from "lucide-react";
 import { apiJson } from "../../api.js";
 import AddressAutocomplete from "../../components/AddressAutocomplete.jsx";
+import DeliveryRadiusMap from "../../components/DeliveryRadiusMap.jsx";
 
 const inputClass =
   "w-full rounded-lg border border-border bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent";
@@ -34,6 +35,8 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
   const [id, setId] = useState(produtoId);
   const [form, setForm] = useState(EMPTY);
   const [endereco, setEndereco] = useState(null);
+  const [raioEntregaKmOverride, setRaioEntregaKmOverride] = useState(null);
+  const [enderecoVendedor, setEnderecoVendedor] = useState(null);
   const [categorias, setCategorias] = useState([]);
   const [categoriaInicial, setCategoriaInicial] = useState("");
   const [fotos, setFotos] = useState([]);
@@ -47,6 +50,9 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
 
   useEffect(() => {
     apiJson("/categorias").then(setCategorias).catch(() => {});
+    apiJson("/vendedores/me")
+      .then((v) => setEnderecoVendedor({ endereco: v.enderecoRetirada, lat: v.enderecoLat, lng: v.enderecoLng }))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -67,6 +73,7 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
         contratoTexto: p.contratoTexto,
       });
       setEndereco(p.enderecoRetiradaOverride ? { endereco: p.enderecoRetiradaOverride, lat: p.enderecoLat, lng: p.enderecoLng } : null);
+      setRaioEntregaKmOverride(p.raioEntregaKmOverride);
       setFotos(p.fotos);
       setVideoPath(p.videoPath);
       setStatus(p.status);
@@ -109,6 +116,7 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
           enderecoRetiradaOverride: endereco?.endereco || "",
           enderecoRetiradaOverrideLat: endereco?.lat,
           enderecoRetiradaOverrideLng: endereco?.lng,
+          raioEntregaKmOverride,
         }),
         headers: { "Content-Type": "application/json" },
       });
@@ -348,6 +356,12 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
           onSelect={setEndereco}
           label="Endereço de retirada específico deste produto (opcional)"
           placeholder="Deixe em branco pra usar o endereço do seu cadastro"
+        />
+        <DeliveryRadiusMap
+          origem={endereco || enderecoVendedor}
+          raioKm={raioEntregaKmOverride}
+          onChange={setRaioEntregaKmOverride}
+          label="Raio de entrega deste produto (opcional — deixe em branco pra usar o padrão do seu cadastro)"
         />
         <Field label="Contrato de locação deste produto">
           <textarea rows={5} className={inputClass} value={form.contratoTexto} onChange={(e) => update("contratoTexto", e.target.value)} />

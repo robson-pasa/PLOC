@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { pool } from "../db.js";
 import { requireCliente } from "../auth.js";
-import { calcularFrete, geocodificarEndereco } from "../frete.js";
+import { calcularFrete, geocodificarEndereco, distanciaExcedeRaio } from "../frete.js";
 import { montarContratoTexto } from "../contrato.js";
 import * as pagamento from "../providers/pagamento.js";
 
@@ -69,6 +69,7 @@ router.post("/", requireCliente, async (req, res) => {
 
     const { rows: produtoRows } = await client.query(
       `SELECT p.*, v.status AS vendedor_status, v.endereco_lat AS vendedor_lat, v.endereco_lng AS vendedor_lng,
+              v.raio_entrega_km AS vendedor_raio_entrega_km,
               v.nome_fantasia AS vendedor_nome_fantasia, v.cpf_cnpj AS vendedor_cpf_cnpj, v.telefone AS vendedor_telefone
        FROM produtos p JOIN vendedores v ON v.id = p.vendedor_id
        WHERE p.id = ANY($1::int[]) AND p.status = 'publicado' FOR UPDATE OF p`,
@@ -112,6 +113,23 @@ router.post("/", requireCliente, async (req, res) => {
         if (!enderecoEntrega) throw httpError(400, "Informe o endereço de entrega.");
         destino = await geocodificarEndereco(enderecoEntrega);
         if (!destino) throw httpError(400, "Não foi possível localizar esse endereço.");
+      }
+
+      for (const produto of produtoRows) {
+        const raioMaximoKm = produto.raio_entrega_km_override ?? produto.vendedor_raio_entrega_km;
+        const distancia = distanciaExcedeRaio({
+          origemLat: produto.endereco_lat ?? produto.vendedor_lat,
+          origemLng: produto.endereco_lng ?? produto.vendedor_lng,
+          destinoLat: destino.lat,
+          destinoLng: destino.lng,
+          raioMaximoKm,
+        });
+        if (distancia) {
+          throw httpError(
+            400,
+            `"${produto.titulo}" não entrega nesse endereço (raio máximo: ${raioMaximoKm} km, distância: ${distancia} km).`
+          );
+        }
       }
     }
 
