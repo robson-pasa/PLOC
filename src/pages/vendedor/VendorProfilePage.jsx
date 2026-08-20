@@ -1,19 +1,24 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { apiJson, formatMoney } from "../../api.js";
+import AddressAutocomplete from "../../components/AddressAutocomplete.jsx";
 
 const inputClass =
   "w-full rounded-lg border border-border bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent";
 
 export default function VendorProfilePage({ vendedorId }) {
   const [form, setForm] = useState(null);
+  const [endereco, setEndereco] = useState(null);
   const [repasses, setRepasses] = useState([]);
   const [salvo, setSalvo] = useState(false);
   const [erro, setErro] = useState("");
 
   useEffect(() => {
     apiJson("/vendedores/me")
-      .then((v) => setForm({ nomeFantasia: v.nomeFantasia, telefone: v.telefone, enderecoRetirada: v.enderecoRetirada, chavePix: v.chavePix || "" }))
+      .then((v) => {
+        setForm({ nomeFantasia: v.nomeFantasia, telefone: v.telefone, chavePix: v.chavePix || "" });
+        setEndereco({ endereco: v.enderecoRetirada, lat: v.enderecoLat, lng: v.enderecoLng });
+      })
       .catch(() => {});
     apiJson("/locacoes/vendedor/repasses").then(setRepasses).catch(() => {});
   }, [vendedorId]);
@@ -25,8 +30,21 @@ export default function VendorProfilePage({ vendedorId }) {
 
   async function salvar() {
     setErro("");
+    if (!endereco?.lat) {
+      setErro("Selecione o endereço de retirada na lista de sugestões.");
+      return;
+    }
     try {
-      await apiJson(`/vendedores/${vendedorId}`, { method: "PATCH", body: JSON.stringify(form), headers: { "Content-Type": "application/json" } });
+      await apiJson(`/vendedores/${vendedorId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          ...form,
+          enderecoRetirada: endereco.endereco,
+          enderecoRetiradaLat: endereco.lat,
+          enderecoRetiradaLng: endereco.lng,
+        }),
+        headers: { "Content-Type": "application/json" },
+      });
       setSalvo(true);
     } catch (err) {
       setErro(err.message);
@@ -48,10 +66,7 @@ export default function VendorProfilePage({ vendedorId }) {
             <span className="block text-sm font-semibold text-ink mb-1">Telefone</span>
             <input className={inputClass} value={form.telefone} onChange={(e) => update("telefone", e.target.value)} />
           </label>
-          <label className="block">
-            <span className="block text-sm font-semibold text-ink mb-1">Endereço de retirada</span>
-            <input className={inputClass} value={form.enderecoRetirada} onChange={(e) => update("enderecoRetirada", e.target.value)} />
-          </label>
+          <AddressAutocomplete value={endereco} onSelect={setEndereco} label="Endereço de retirada" />
           <label className="block">
             <span className="block text-sm font-semibold text-ink mb-1">Chave PIX para receber pagamentos</span>
             <input className={inputClass} value={form.chavePix} onChange={(e) => update("chavePix", e.target.value)} />

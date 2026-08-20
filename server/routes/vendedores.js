@@ -34,7 +34,7 @@ router.get("/admin", requireAdmin, async (req, res) => {
 
 router.get("/me", requireVendedor, async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT id, nome_fantasia, cpf_cnpj, email, telefone, endereco_retirada, chave_pix, status
+    `SELECT id, nome_fantasia, cpf_cnpj, email, telefone, endereco_retirada, endereco_lat, endereco_lng, chave_pix, status
      FROM vendedores WHERE id = $1`,
     [req.user.id]
   );
@@ -47,6 +47,8 @@ router.get("/me", requireVendedor, async (req, res) => {
     email: v.email,
     telefone: v.telefone,
     enderecoRetirada: v.endereco_retirada,
+    enderecoLat: v.endereco_lat,
+    enderecoLng: v.endereco_lng,
     chavePix: v.chave_pix,
     status: v.status,
   });
@@ -63,7 +65,7 @@ router.get("/:id", async (req, res) => {
 });
 
 router.patch("/:id", requireVendedorDonoOuAdmin, async (req, res) => {
-  const { nomeFantasia, telefone, enderecoRetirada, chavePix } = req.body || {};
+  const { nomeFantasia, telefone, enderecoRetirada, enderecoRetiradaLat, enderecoRetiradaLng, chavePix } = req.body || {};
   const sets = [];
   const params = [];
 
@@ -82,16 +84,21 @@ router.patch("/:id", requireVendedorDonoOuAdmin, async (req, res) => {
   if (enderecoRetirada !== undefined) {
     params.push(enderecoRetirada);
     sets.push(`endereco_retirada = $${params.length}`);
-    try {
-      const geo = await geocodificarEndereco(enderecoRetirada);
-      if (geo) {
-        params.push(geo.lat);
-        sets.push(`endereco_lat = $${params.length}`);
-        params.push(geo.lng);
-        sets.push(`endereco_lng = $${params.length}`);
+    let geo = null;
+    if (enderecoRetiradaLat != null && enderecoRetiradaLng != null) {
+      geo = { lat: Number(enderecoRetiradaLat), lng: Number(enderecoRetiradaLng) };
+    } else {
+      try {
+        geo = await geocodificarEndereco(enderecoRetirada);
+      } catch {
+        /* geocodificação best-effort */
       }
-    } catch {
-      /* geocodificação best-effort */
+    }
+    if (geo) {
+      params.push(geo.lat);
+      sets.push(`endereco_lat = $${params.length}`);
+      params.push(geo.lng);
+      sets.push(`endereco_lng = $${params.length}`);
     }
   }
 

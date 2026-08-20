@@ -2,6 +2,7 @@ import { Router } from "express";
 import { pool } from "../db.js";
 import { requireCliente } from "../auth.js";
 import { calcularFrete, geocodificarEndereco } from "../frete.js";
+import { montarContratoTexto } from "../contrato.js";
 import * as pagamento from "../providers/pagamento.js";
 
 const RESERVA_TTL_MS = 15 * 60 * 1000;
@@ -21,6 +22,8 @@ router.post("/", requireCliente, async (req, res) => {
     tipoEntregaIda,
     tipoEntregaVolta,
     enderecoEntrega,
+    enderecoLat,
+    enderecoLng,
     clienteNomeCompleto,
     clienteCpf,
     contratoAceito, // { [produtoId]: true }
@@ -65,7 +68,8 @@ router.post("/", requireCliente, async (req, res) => {
     );
 
     const { rows: produtoRows } = await client.query(
-      `SELECT p.*, v.status AS vendedor_status, v.endereco_lat AS vendedor_lat, v.endereco_lng AS vendedor_lng
+      `SELECT p.*, v.status AS vendedor_status, v.endereco_lat AS vendedor_lat, v.endereco_lng AS vendedor_lng,
+              v.nome_fantasia AS vendedor_nome_fantasia, v.cpf_cnpj AS vendedor_cpf_cnpj, v.telefone AS vendedor_telefone
        FROM produtos p JOIN vendedores v ON v.id = p.vendedor_id
        WHERE p.id = ANY($1::int[]) AND p.status = 'publicado' FOR UPDATE OF p`,
       [produtoIds]
@@ -102,9 +106,13 @@ router.post("/", requireCliente, async (req, res) => {
     const precisaEndereco = tipoEntregaIda === "entrega" || tipoEntregaVolta === "busca_agendada";
     let destino = null;
     if (precisaEndereco) {
-      if (!enderecoEntrega) throw httpError(400, "Informe o endereço de entrega.");
-      destino = await geocodificarEndereco(enderecoEntrega);
-      if (!destino) throw httpError(400, "Não foi possível localizar esse endereço.");
+      if (enderecoLat != null && enderecoLng != null) {
+        destino = { lat: Number(enderecoLat), lng: Number(enderecoLng) };
+      } else {
+        if (!enderecoEntrega) throw httpError(400, "Informe o endereço de entrega.");
+        destino = await geocodificarEndereco(enderecoEntrega);
+        if (!destino) throw httpError(400, "Não foi possível localizar esse endereço.");
+      }
     }
 
     const { rows: configRows } = await client.query(`SELECT * FROM configuracoes WHERE id = 1`);
@@ -117,14 +125,15 @@ router.post("/", requireCliente, async (req, res) => {
     const volumeTotal = itens.reduce((soma, i) => soma + Number(produtosPorId.get(i.produtoId).volume_m3) * i.quantidade, 0);
     const baseFrete = { pesoKg: pesoTotal, volumeM3: volumeTotal, quantidade: 1, config };
 
+    const FRETE_ZERO = { distanciaKm: 0, valorBase: 0, valorDistancia: 0, valorPeso: 0, valorVolume: 0, valor: 0 };
     const freteIda =
       tipoEntregaIda === "entrega"
         ? calcularFrete({ origemLat, origemLng, destinoLat: destino.lat, destinoLng: destino.lng, ...baseFrete })
-        : { valor: 0 };
+        : FRETE_ZERO;
     const freteVolta =
       tipoEntregaVolta === "busca_agendada"
         ? calcularFrete({ origemLat, origemLng, destinoLat: destino?.lat, destinoLng: destino?.lng, ...baseFrete })
-        : { valor: 0 };
+        : FRETE_ZERO;
 
     const valorProdutos = itens.reduce(
       (soma, i) => soma + Number(produtosPorId.get(i.produtoId).valor_diaria) * dias * i.quantidade,
@@ -167,12 +176,24 @@ router.post("/", requireCliente, async (req, res) => {
 
     for (const item of itens) {
       const produto = produtosPorId.get(item.produtoId);
+      const contratoCompleto = montarContratoTexto({
+        vendedor: {
+          nomeFantasia: produto.vendedor_nome_fantasia,
+          cpfCnpj: produto.vendedor_cpf_cnpj,
+          telefone: produto.vendedor_telefone,
+        },
+        produto: { titulo: produto.titulo, contratoTexto: produto.contrato_texto },
+        clienteNomeCompleto,
+        clienteCpf,
+        dias,
+        valorDiariaAplicada: produto.valor_diaria,
+      });
       await client.query(
         `INSERT INTO locacao_itens (
            pedido_id, produto_id, vendedor_id, quantidade, valor_diaria_aplicada, dias,
            contrato_texto_snapshot, contrato_aceito_em, status, created_at, updated_at
          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'aguardando_pagamento',$9,$9)`,
-        [pedidoId, item.produtoId, produto.vendedor_id, item.quantidade, produto.valor_diaria, dias, produto.contrato_texto, now, now]
+        [pedidoId, item.produtoId, produto.vendedor_id, item.quantidade, produto.valor_diaria, dias, contratoCompleto, now, now]
       );
     }
 
@@ -227,6 +248,8 @@ router.post("/", requireCliente, async (req, res) => {
       valorTotal,
       valorFreteIda,
       valorFreteVolta,
+      freteIdaComposicao: freteIda,
+      freteVoltaComposicao: freteVolta,
       status: cobranca.status,
       qrCodeBase64: cobranca.qrCodeBase64 || null,
       qrCodeTexto: cobranca.qrCodeTexto || null,

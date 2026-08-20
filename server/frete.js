@@ -11,6 +11,20 @@ export async function geocodificarEndereco(endereco) {
   return { lat: Number(data[0].lat), lng: Number(data[0].lon) };
 }
 
+export async function buscarEnderecos(query, limit = 5) {
+  const url = `${NOMINATIM_URL}?format=json&limit=${limit}&countrycodes=br&addressdetails=1&q=${encodeURIComponent(query)}`;
+  const res = await fetch(url, {
+    headers: { "User-Agent": "PLOC-App/1.0 (contato via app)" },
+  });
+  if (!res.ok) throw new Error("Falha ao consultar endereços.");
+  const data = await res.json();
+  return data.map((item) => ({
+    label: item.display_name,
+    lat: Number(item.lat),
+    lng: Number(item.lon),
+  }));
+}
+
 export function haversineKm(lat1, lng1, lat2, lng2) {
   const R = 6371;
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
@@ -21,15 +35,33 @@ export function haversineKm(lat1, lng1, lat2, lng2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function arred(v) {
+  return Math.round(v * 100) / 100;
+}
+
 export function calcularFrete({ origemLat, origemLng, destinoLat, destinoLng, pesoKg, volumeM3, quantidade, config }) {
+  const valorBase = Number(config.frete_taxa_base);
   if ([origemLat, origemLng, destinoLat, destinoLng].some((v) => v === null || v === undefined)) {
-    return { distanciaKm: 0, valor: Number(config.frete_taxa_base) };
+    return {
+      distanciaKm: 0,
+      valorBase: arred(valorBase),
+      valorDistancia: 0,
+      valorPeso: 0,
+      valorVolume: 0,
+      valor: arred(valorBase),
+    };
   }
   const distanciaKm = haversineKm(origemLat, origemLng, destinoLat, destinoLng);
-  const valor =
-    Number(config.frete_taxa_base) +
-    distanciaKm * Number(config.frete_taxa_por_km) +
-    pesoKg * quantidade * Number(config.frete_taxa_por_kg) +
-    volumeM3 * quantidade * Number(config.frete_taxa_por_m3);
-  return { distanciaKm: Math.round(distanciaKm * 10) / 10, valor: Math.round(valor * 100) / 100 };
+  const valorDistancia = distanciaKm * Number(config.frete_taxa_por_km);
+  const valorPeso = pesoKg * quantidade * Number(config.frete_taxa_por_kg);
+  const valorVolume = volumeM3 * quantidade * Number(config.frete_taxa_por_m3);
+  const valor = valorBase + valorDistancia + valorPeso + valorVolume;
+  return {
+    distanciaKm: Math.round(distanciaKm * 10) / 10,
+    valorBase: arred(valorBase),
+    valorDistancia: arred(valorDistancia),
+    valorPeso: arred(valorPeso),
+    valorVolume: arred(valorVolume),
+    valor: arred(valor),
+  };
 }

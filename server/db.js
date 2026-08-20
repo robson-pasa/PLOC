@@ -50,10 +50,10 @@ export async function initDb() {
       categoria_id INTEGER NOT NULL REFERENCES categorias(id),
       titulo TEXT NOT NULL,
       descricao TEXT,
-      peso_kg NUMERIC(10,2) NOT NULL,
-      volume_m3 NUMERIC(10,3) NOT NULL,
-      quantidade_total INTEGER NOT NULL CHECK (quantidade_total >= 0),
-      valor_diaria NUMERIC(10,2) NOT NULL,
+      peso_kg NUMERIC(10,2),
+      volume_m3 NUMERIC(10,3),
+      quantidade_total INTEGER CHECK (quantidade_total IS NULL OR quantidade_total >= 0),
+      valor_diaria NUMERIC(10,2),
       valor_semanal NUMERIC(10,2),
       valor_mensal NUMERIC(10,2),
       aceita_entrega BOOLEAN NOT NULL DEFAULT true,
@@ -73,6 +73,11 @@ export async function initDb() {
   // Migração pra bancos já existentes (criados antes desses campos existirem)
   await pool.query(`ALTER TABLE produtos ADD COLUMN IF NOT EXISTS valor_semanal NUMERIC(10,2);`);
   await pool.query(`ALTER TABLE produtos ADD COLUMN IF NOT EXISTS valor_mensal NUMERIC(10,2);`);
+  // Rascunho passa a poder existir só com categoria — completude é exigida na hora de publicar, não no cadastro.
+  await pool.query(`ALTER TABLE produtos ALTER COLUMN peso_kg DROP NOT NULL;`);
+  await pool.query(`ALTER TABLE produtos ALTER COLUMN volume_m3 DROP NOT NULL;`);
+  await pool.query(`ALTER TABLE produtos ALTER COLUMN quantidade_total DROP NOT NULL;`);
+  await pool.query(`ALTER TABLE produtos ALTER COLUMN valor_diaria DROP NOT NULL;`);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS produto_fotos (
@@ -176,6 +181,9 @@ export async function initDb() {
       dano_descricao TEXT,
       dano_valor NUMERIC(10,2),
       dano_status TEXT CHECK (dano_status IN ('reportado','aprovado_admin','cobranca_gerada','pago','contestado')),
+      recebimento_avaria_reportada BOOLEAN NOT NULL DEFAULT false,
+      recebimento_avaria_descricao TEXT,
+      recebimento_avaria_reportada_em BIGINT,
       created_at BIGINT NOT NULL,
       updated_at BIGINT NOT NULL
     );
@@ -184,6 +192,21 @@ export async function initDb() {
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_locacao_itens_produto ON locacao_itens (produto_id);`);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_locacao_itens_vendedor ON locacao_itens (vendedor_id);`);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_locacao_itens_status ON locacao_itens (status);`);
+  // Migração pra bancos já existentes
+  await pool.query(`ALTER TABLE locacao_itens ADD COLUMN IF NOT EXISTS recebimento_avaria_reportada BOOLEAN NOT NULL DEFAULT false;`);
+  await pool.query(`ALTER TABLE locacao_itens ADD COLUMN IF NOT EXISTS recebimento_avaria_descricao TEXT;`);
+  await pool.query(`ALTER TABLE locacao_itens ADD COLUMN IF NOT EXISTS recebimento_avaria_reportada_em BIGINT;`);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS locacao_fotos (
+      id SERIAL PRIMARY KEY,
+      locacao_item_id INTEGER NOT NULL REFERENCES locacao_itens(id) ON DELETE CASCADE,
+      tipo TEXT NOT NULL CHECK (tipo IN ('recebimento','devolucao')),
+      arquivo_path TEXT NOT NULL,
+      criado_em BIGINT NOT NULL
+    );
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_locacao_fotos_item ON locacao_fotos (locacao_item_id);`);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS pagamentos (

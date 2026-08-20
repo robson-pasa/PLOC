@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { postJson } from "../../api.js";
+import AddressAutocomplete from "../../components/AddressAutocomplete.jsx";
 
 const EMPTY = {
   nomeFantasia: "",
@@ -8,7 +9,6 @@ const EMPTY = {
   email: "",
   senha: "",
   telefone: "",
-  enderecoRetirada: "",
   chavePix: "",
 };
 
@@ -26,6 +26,7 @@ function Field({ label, children }) {
 
 export default function VendorSignupPage({ setPage }) {
   const [form, setForm] = useState(EMPTY);
+  const [endereco, setEndereco] = useState(null);
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState("");
   const [feito, setFeito] = useState(false);
@@ -37,9 +38,18 @@ export default function VendorSignupPage({ setPage }) {
   async function submit(e) {
     e.preventDefault();
     setErro("");
+    if (!endereco?.lat) {
+      setErro("Selecione o endereço de retirada na lista de sugestões.");
+      return;
+    }
     setLoading(true);
     try {
-      await postJson("/auth/vendedor/cadastro", form);
+      await postJson("/auth/vendedor/cadastro", {
+        ...form,
+        enderecoRetirada: endereco.endereco,
+        enderecoRetiradaLat: endereco.lat,
+        enderecoRetiradaLng: endereco.lng,
+      });
       setFeito(true);
     } catch (err) {
       setErro(err.message || "Não foi possível enviar o cadastro.");
@@ -84,9 +94,7 @@ export default function VendorSignupPage({ setPage }) {
         <Field label="Telefone">
           <input required className={inputClass} value={form.telefone} onChange={(e) => update("telefone", e.target.value)} />
         </Field>
-        <Field label="Endereço de retirada dos produtos">
-          <input required className={inputClass} value={form.enderecoRetirada} onChange={(e) => update("enderecoRetirada", e.target.value)} placeholder="Rua, número, bairro, cidade - UF" />
-        </Field>
+        <AddressAutocomplete value={endereco} onSelect={setEndereco} label="Endereço de retirada dos produtos" />
         <Field label="Chave PIX para receber os pagamentos">
           <input className={inputClass} value={form.chavePix} onChange={(e) => update("chavePix", e.target.value)} />
         </Field>

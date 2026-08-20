@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { apiJson, postJson, formatMoney, setToken, decodeToken } from "../../api.js";
+import { apiJson, postJson, formatMoney, setToken, decodeToken, montarContratoPreview } from "../../api.js";
 import ContractAcceptBox from "../../components/ContractAcceptBox.jsx";
-import AddressForm from "../../components/AddressForm.jsx";
+import AddressAutocomplete from "../../components/AddressAutocomplete.jsx";
 import OtpInput from "../../components/OtpInput.jsx";
 
 const inputClass =
@@ -15,17 +15,28 @@ function diasSugeridos(carrinho) {
   return 1;
 }
 
+function FreteLinha({ label, valor }) {
+  if (!valor) return null;
+  return (
+    <div className="flex justify-between text-xs text-ink-muted pl-3">
+      <span>{label}</span>
+      <span>{formatMoney(valor)}</span>
+    </div>
+  );
+}
+
 export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onCheckoutComplete, setPage }) {
   const [clienteNomeCompleto, setClienteNomeCompleto] = useState("");
   const [clienteCpf, setClienteCpf] = useState("");
   const [tipoEntregaIda, setTipoEntregaIda] = useState("retirada");
   const [tipoEntregaVolta, setTipoEntregaVolta] = useState("cliente_devolve");
-  const [enderecoEntrega, setEnderecoEntrega] = useState("");
+  const [endereco, setEndereco] = useState(null); // { endereco, lat, lng }
   const [dias, setDias] = useState(() => diasSugeridos(carrinho));
-  const [contratos, setContratos] = useState({});
+  const [produtos, setProdutos] = useState({});
   const [aceitos, setAceitos] = useState({});
   const [frete, setFrete] = useState(null);
   const [freteLoading, setFreteLoading] = useState(false);
+  const [freteErro, setFreteErro] = useState("");
 
   const [telefone, setTelefone] = useState("");
   const [otpEnviado, setOtpEnviado] = useState(false);
@@ -43,32 +54,35 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
   const precisaEndereco = tipoEntregaIda === "entrega" || tipoEntregaVolta === "busca_agendada";
 
   useEffect(() => {
-    Promise.all(carrinho.itens.map((i) => apiJson(`/produtos/${i.produtoId}`))).then((produtos) => {
-      const textos = {};
-      produtos.forEach((p) => (textos[p.id] = p.contratoTexto));
-      setContratos(textos);
+    Promise.all(carrinho.itens.map((i) => apiJson(`/produtos/${i.produtoId}`))).then((lista) => {
+      const porId = {};
+      lista.forEach((p) => (porId[p.id] = p));
+      setProdutos(porId);
     });
   }, [carrinho]);
 
   useEffect(() => {
-    if (!precisaEndereco || !enderecoEntrega) {
+    if (!precisaEndereco || !endereco?.lat) {
       setFrete(null);
       return;
     }
-    const timeout = setTimeout(() => {
-      setFreteLoading(true);
-      postJson("/frete/calcular", {
-        itens: carrinho.itens.map((i) => ({ produtoId: i.produtoId, quantidade: i.quantidade })),
-        enderecoEntrega,
-        tipoEntregaIda,
-        tipoEntregaVolta,
+    setFreteErro("");
+    setFreteLoading(true);
+    postJson("/frete/calcular", {
+      itens: carrinho.itens.map((i) => ({ produtoId: i.produtoId, quantidade: i.quantidade })),
+      enderecoEntrega: endereco.endereco,
+      enderecoLat: endereco.lat,
+      enderecoLng: endereco.lng,
+      tipoEntregaIda,
+      tipoEntregaVolta,
+    })
+      .then(setFrete)
+      .catch((err) => {
+        setFrete(null);
+        setFreteErro(err.message);
       })
-        .then(setFrete)
-        .catch(() => setFrete(null))
-        .finally(() => setFreteLoading(false));
-    }, 600);
-    return () => clearTimeout(timeout);
-  }, [enderecoEntrega, tipoEntregaIda, tipoEntregaVolta, precisaEndereco, carrinho]);
+      .finally(() => setFreteLoading(false));
+  }, [endereco, tipoEntregaIda, tipoEntregaVolta, precisaEndereco, carrinho]);
 
   const totalProdutos = carrinho.itens.reduce((s, i) => s + i.valorDiaria * i.quantidade, 0) * dias;
   const totalFrete = frete?.valorFreteTotal || 0;
@@ -109,6 +123,10 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
       setErro("Confirme seu telefone com o código SMS antes de continuar.");
       return;
     }
+    if (precisaEndereco && !endereco?.lat) {
+      setErro("Selecione um endereço de entrega da lista de sugestões.");
+      return;
+    }
     if (!todosContratosAceitos) {
       setErro("Aceite o contrato de todos os produtos do carrinho.");
       return;
@@ -120,7 +138,9 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
         dias,
         tipoEntregaIda,
         tipoEntregaVolta,
-        enderecoEntrega: precisaEndereco ? enderecoEntrega : null,
+        enderecoEntrega: precisaEndereco ? endereco.endereco : null,
+        enderecoLat: precisaEndereco ? endereco.lat : null,
+        enderecoLng: precisaEndereco ? endereco.lng : null,
         clienteNomeCompleto,
         clienteCpf,
         contratoAceito: aceitos,
@@ -184,7 +204,9 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
           </button>
         </div>
 
-        {precisaEndereco && <AddressForm value={enderecoEntrega} onChange={setEnderecoEntrega} />}
+        {precisaEndereco && (
+          <AddressAutocomplete value={endereco} onSelect={setEndereco} label="Endereço de entrega" />
+        )}
 
         <label className="block">
           <span className="block text-sm font-semibold text-ink mb-1">Quantos dias de locação?</span>
@@ -200,16 +222,32 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
 
       <section className="space-y-3">
         <p className="text-sm font-semibold text-ink-muted">Contrato de cada produto</p>
-        {carrinho.itens.map((item) => (
-          <div key={item.produtoId}>
-            <p className="text-sm font-semibold text-ink mb-1">{item.titulo}</p>
-            <ContractAcceptBox
-              contratoTexto={contratos[item.produtoId]}
-              aceito={!!aceitos[item.produtoId]}
-              onChange={(v) => setAceitos((a) => ({ ...a, [item.produtoId]: v }))}
-            />
-          </div>
-        ))}
+        {carrinho.itens.map((item) => {
+          const produto = produtos[item.produtoId];
+          const contratoTexto = produto
+            ? montarContratoPreview({
+                vendedorNome: produto.vendedorNome,
+                vendedorCpfCnpj: produto.vendedorCpfCnpj,
+                vendedorTelefone: produto.vendedorTelefone,
+                produtoTitulo: produto.titulo,
+                contratoTexto: produto.contratoTexto,
+                clienteNomeCompleto,
+                clienteCpf,
+                dias,
+                valorDiaria: item.valorDiaria,
+              })
+            : "Carregando contrato...";
+          return (
+            <div key={item.produtoId}>
+              <p className="text-sm font-semibold text-ink mb-1">{item.titulo}</p>
+              <ContractAcceptBox
+                contratoTexto={contratoTexto}
+                aceito={!!aceitos[item.produtoId]}
+                onChange={(v) => setAceitos((a) => ({ ...a, [item.produtoId]: v }))}
+              />
+            </div>
+          );
+        })}
       </section>
 
       {!clienteVerificado && (
@@ -289,10 +327,31 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
           <span>Produtos ({dias} dia{dias > 1 ? "s" : ""})</span>
           <span>{formatMoney(totalProdutos)}</span>
         </div>
+
         <div className="flex justify-between text-sm text-ink-muted">
           <span>Frete {freteLoading && "(calculando...)"}</span>
           <span>{formatMoney(totalFrete)}</span>
         </div>
+        {frete?.ida?.valor > 0 && (
+          <>
+            <p className="text-xs font-semibold text-ink-muted pt-1">Ida (entrega)</p>
+            <FreteLinha label="Taxa base" valor={frete.ida.valorBase} />
+            <FreteLinha label={`Distância (${frete.ida.distanciaKm} km)`} valor={frete.ida.valorDistancia} />
+            <FreteLinha label="Peso" valor={frete.ida.valorPeso} />
+            <FreteLinha label="Volume" valor={frete.ida.valorVolume} />
+          </>
+        )}
+        {frete?.volta?.valor > 0 && (
+          <>
+            <p className="text-xs font-semibold text-ink-muted pt-1">Volta (busca agendada)</p>
+            <FreteLinha label="Taxa base" valor={frete.volta.valorBase} />
+            <FreteLinha label={`Distância (${frete.volta.distanciaKm} km)`} valor={frete.volta.valorDistancia} />
+            <FreteLinha label="Peso" valor={frete.volta.valorPeso} />
+            <FreteLinha label="Volume" valor={frete.volta.valorVolume} />
+          </>
+        )}
+        {freteErro && <p className="text-xs text-danger">{freteErro}</p>}
+
         <div className="flex justify-between text-base font-bold text-ink pt-1.5 border-t border-border">
           <span>Total</span>
           <span>{formatMoney(totalGeral)}</span>

@@ -34,7 +34,8 @@ router.post("/login", async (req, res) => {
 // ---------- Cadastro de vendedor ----------
 
 router.post("/vendedor/cadastro", async (req, res) => {
-  const { nomeFantasia, cpfCnpj, email, senha, telefone, enderecoRetirada, chavePix } = req.body || {};
+  const { nomeFantasia, cpfCnpj, email, senha, telefone, enderecoRetirada, enderecoRetiradaLat, enderecoRetiradaLng, chavePix } =
+    req.body || {};
   if (!nomeFantasia || !cpfCnpj || !email || !senha || !telefone || !enderecoRetirada) {
     return res.status(400).json({ error: "Preencha todos os campos obrigatórios." });
   }
@@ -44,11 +45,16 @@ router.post("/vendedor/cadastro", async (req, res) => {
 
   let lat = null;
   let lng = null;
-  try {
-    const geo = await geocodificarEndereco(enderecoRetirada);
-    if (geo) ({ lat, lng } = geo);
-  } catch {
-    /* geocodificação é best-effort no cadastro; pode ser refeita depois */
+  if (enderecoRetiradaLat != null && enderecoRetiradaLng != null) {
+    lat = Number(enderecoRetiradaLat);
+    lng = Number(enderecoRetiradaLng);
+  } else {
+    try {
+      const geo = await geocodificarEndereco(enderecoRetirada);
+      if (geo) ({ lat, lng } = geo);
+    } catch {
+      /* geocodificação é best-effort no cadastro; pode ser refeita depois */
+    }
   }
 
   const senhaHash = await hashPassword(senha);

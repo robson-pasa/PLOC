@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { CircleAlert } from "lucide-react";
 import { apiJson, formatMoney } from "../../api.js";
 import RentalStatusBadge from "../../components/RentalStatusBadge.jsx";
 
@@ -8,6 +9,8 @@ export default function VendorRentalsPage() {
   const [danoAberto, setDanoAberto] = useState(null);
   const [danoDescricao, setDanoDescricao] = useState("");
   const [danoValor, setDanoValor] = useState("");
+  const [danoFotos, setDanoFotos] = useState([]);
+  const [enviandoDano, setEnviandoDano] = useState(false);
 
   function recarregar() {
     setLoading(true);
@@ -30,15 +33,21 @@ export default function VendorRentalsPage() {
   }
 
   async function enviarDano(id) {
-    await apiJson(`/locacoes/${id}/reportar-dano`, {
-      method: "POST",
-      body: JSON.stringify({ descricao: danoDescricao, valor: danoValor }),
-      headers: { "Content-Type": "application/json" },
-    });
-    setDanoAberto(null);
-    setDanoDescricao("");
-    setDanoValor("");
-    recarregar();
+    setEnviandoDano(true);
+    try {
+      const formData = new FormData();
+      formData.append("descricao", danoDescricao);
+      formData.append("valor", danoValor);
+      danoFotos.forEach((f) => formData.append("fotos", f));
+      await apiJson(`/locacoes/${id}/reportar-dano`, { method: "POST", body: formData });
+      setDanoAberto(null);
+      setDanoDescricao("");
+      setDanoValor("");
+      setDanoFotos([]);
+      recarregar();
+    } finally {
+      setEnviandoDano(false);
+    }
   }
 
   return (
@@ -62,6 +71,13 @@ export default function VendorRentalsPage() {
                 </div>
                 <RentalStatusBadge status={l.status} />
               </div>
+
+              {l.recebimentoAvariaReportada && (
+                <p className="flex items-center gap-1.5 text-xs text-accent-dark bg-accent-light rounded-lg px-2 py-1 mb-2">
+                  <CircleAlert size={13} />
+                  O cliente reportou uma avaria já no recebimento — confira antes de contestar dano na devolução.
+                </p>
+              )}
 
               <div className="flex flex-wrap gap-2">
                 {l.status === "pago" && (
@@ -89,6 +105,14 @@ export default function VendorRentalsPage() {
                 )}
               </div>
 
+              {l.fotosDevolucao.length > 0 && (
+                <div className="flex gap-2 mt-2">
+                  {l.fotosDevolucao.map((f) => (
+                    <img key={f.id} src={`/api/uploads/${f.path}`} alt="" className="w-14 h-14 rounded-lg object-cover border border-border" />
+                  ))}
+                </div>
+              )}
+
               {danoAberto === l.id && (
                 <div className="mt-3 border-t border-border pt-3 space-y-2">
                   <textarea
@@ -105,12 +129,23 @@ export default function VendorRentalsPage() {
                     value={danoValor}
                     onChange={(e) => setDanoValor(e.target.value)}
                   />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={(e) => setDanoFotos(Array.from(e.target.files || []))}
+                    className="text-sm"
+                  />
                   <div className="flex gap-2">
                     <button onClick={() => setDanoAberto(null)} className="flex-1 text-sm py-2 rounded-lg border border-border">
                       Cancelar
                     </button>
-                    <button onClick={() => enviarDano(l.id)} className="flex-1 text-sm py-2 rounded-lg bg-danger text-white">
-                      Enviar
+                    <button
+                      onClick={() => enviarDano(l.id)}
+                      disabled={enviandoDano}
+                      className="flex-1 text-sm py-2 rounded-lg bg-danger text-white disabled:opacity-50"
+                    >
+                      {enviandoDano ? "Enviando..." : "Enviar"}
                     </button>
                   </div>
                 </div>

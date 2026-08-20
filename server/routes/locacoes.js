@@ -1,7 +1,18 @@
 import { Router } from "express";
+import multer from "multer";
 import { pool } from "../db.js";
 import { requireCliente, requireVendedor, requireAdmin } from "../auth.js";
+import { salvarArquivo } from "../storage/index.js";
 import * as pagamento from "../providers/pagamento.js";
+
+const uploadFotos = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 6 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (!file.mimetype.startsWith("image/")) return cb(new Error("Envie apenas arquivos de imagem."));
+    cb(null, true);
+  },
+});
 
 const router = Router();
 
@@ -9,8 +20,13 @@ const ITEM_SELECT = `
   li.id, li.pedido_id, li.produto_id, li.vendedor_id, li.quantidade, li.valor_diaria_aplicada, li.dias,
   li.data_inicio, li.data_fim, li.status, li.entregue_em, li.devolvido_em,
   li.dano_reportado, li.dano_descricao, li.dano_valor, li.dano_status,
+  li.recebimento_avaria_reportada, li.recebimento_avaria_descricao, li.recebimento_avaria_reportada_em,
   p.titulo AS produto_titulo, pe.tipo_entrega_ida, pe.tipo_entrega_volta, pe.endereco_entrega,
-  pe.valor_total, pe.valor_frete_ida, pe.valor_frete_volta, pe.status AS pedido_status, pe.created_at AS pedido_created_at
+  pe.valor_total, pe.valor_frete_ida, pe.valor_frete_volta, pe.status AS pedido_status, pe.created_at AS pedido_created_at,
+  (SELECT json_agg(json_build_object('id', f.id, 'path', f.arquivo_path) ORDER BY f.criado_em)
+     FROM locacao_fotos f WHERE f.locacao_item_id = li.id AND f.tipo = 'recebimento') AS fotos_recebimento,
+  (SELECT json_agg(json_build_object('id', f.id, 'path', f.arquivo_path) ORDER BY f.criado_em)
+     FROM locacao_fotos f WHERE f.locacao_item_id = li.id AND f.tipo = 'devolucao') AS fotos_devolucao
 `;
 
 function rowToItem(r) {
@@ -32,6 +48,11 @@ function rowToItem(r) {
     danoDescricao: r.dano_descricao,
     danoValor: r.dano_valor ? Number(r.dano_valor) : null,
     danoStatus: r.dano_status,
+    fotosDevolucao: r.fotos_devolucao || [],
+    recebimentoAvariaReportada: r.recebimento_avaria_reportada,
+    recebimentoAvariaDescricao: r.recebimento_avaria_descricao,
+    recebimentoAvariaReportadaEm: r.recebimento_avaria_reportada_em ? Number(r.recebimento_avaria_reportada_em) : null,
+    fotosRecebimento: r.fotos_recebimento || [],
     tipoEntregaIda: r.tipo_entrega_ida,
     tipoEntregaVolta: r.tipo_entrega_volta,
     enderecoEntrega: r.endereco_entrega,
@@ -41,6 +62,20 @@ function rowToItem(r) {
     pedidoStatus: r.pedido_status,
     pedidoCriadoEm: Number(r.pedido_created_at),
   };
+}
+
+async function salvarFotosLocacao(locacaoItemId, files, tipo) {
+  for (const file of files || []) {
+    const { path: arquivoPath } = await salvarArquivo({
+      buffer: file.buffer,
+      mimetype: file.mimetype,
+      pasta: `locacoes/${locacaoItemId}/${tipo}`,
+    });
+    await pool.query(
+      `INSERT INTO locacao_fotos (locacao_item_id, tipo, arquivo_path, criado_em) VALUES ($1,$2,$3,$4)`,
+      [locacaoItemId, tipo, arquivoPath, Date.now()]
+    );
+  }
 }
 
 // ---------- Cliente ----------
@@ -69,6 +104,34 @@ router.post("/:id/solicitar-devolucao", requireCliente, async (req, res) => {
   ]);
   res.json({ id: Number(req.params.id), status: "devolucao_solicitada" });
 });
+
+router.post(
+  "/:id/reportar-avaria-recebimento",
+  requireCliente,
+  uploadFotos.array("fotos", 8),
+  async (req, res) => {
+    const { descricao } = req.body || {};
+    if (!descricao) return res.status(400).json({ error: "Descreva a avaria encontrada." });
+
+    const { rows } = await pool.query(
+      `SELECT li.id FROM locacao_itens li JOIN pedidos pe ON pe.id = li.pedido_id
+       WHERE li.id = $1 AND pe.cliente_id = $2 AND li.status = 'em_locacao'`,
+      [req.params.id, req.user.id]
+    );
+    if (!rows.length) {
+      return res.status(404).json({ error: "Locação não encontrada ou o produto ainda não foi retirado/entregue." });
+    }
+
+    const now = Date.now();
+    await salvarFotosLocacao(req.params.id, req.files, "recebimento");
+    await pool.query(
+      `UPDATE locacao_itens SET recebimento_avaria_reportada = true, recebimento_avaria_descricao = $2, recebimento_avaria_reportada_em = $3, updated_at = $3
+       WHERE id = $1`,
+      [req.params.id, descricao, now]
+    );
+    res.json({ id: Number(req.params.id), recebimentoAvariaReportada: true });
+  }
+);
 
 // ---------- Vendedor ----------
 
@@ -101,7 +164,7 @@ router.post("/:id/confirmar-retirada", requireVendedor, async (req, res) => {
 
 router.post("/:id/confirmar-devolucao", requireVendedor, async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT li.id, li.pedido_id, pe.valor_produtos, pe.valor_frete_ida, pe.valor_frete_volta, pe.comissao_percentual_aplicada
+    `SELECT li.id, li.pedido_id, pe.valor_produtos, pe.comissao_percentual_aplicada
      FROM locacao_itens li JOIN pedidos pe ON pe.id = li.pedido_id
      WHERE li.id = $1 AND li.vendedor_id = $2 AND li.status IN ('em_locacao','devolucao_solicitada')`,
     [req.params.id, req.user.id]
@@ -115,10 +178,8 @@ router.post("/:id/confirmar-devolucao", requireVendedor, async (req, res) => {
     now,
   ]);
 
-  const valorVendedor =
-    Number(item.valor_produtos) * (1 - Number(item.comissao_percentual_aplicada) / 100) +
-    Number(item.valor_frete_ida) +
-    Number(item.valor_frete_volta);
+  // Repasse é só sobre o valor do produto — o frete é repassado à parte, manualmente, pelo admin a quem entregou.
+  const valorVendedor = Number(item.valor_produtos) * (1 - Number(item.comissao_percentual_aplicada) / 100);
 
   await pool.query(
     `INSERT INTO repasses (vendedor_id, pedido_id, valor, status, created_at) VALUES ($1,$2,$3,'pendente',$4)`,
@@ -128,16 +189,22 @@ router.post("/:id/confirmar-devolucao", requireVendedor, async (req, res) => {
   res.json({ id: Number(req.params.id), status: "devolvido" });
 });
 
-router.post("/:id/reportar-dano", requireVendedor, async (req, res) => {
+router.post("/:id/reportar-dano", requireVendedor, uploadFotos.array("fotos", 8), async (req, res) => {
   const { descricao, valor } = req.body || {};
   if (!descricao || !valor) return res.status(400).json({ error: "Descreva o dano e informe o valor." });
-  const { rows } = await pool.query(
-    `UPDATE locacao_itens SET dano_reportado = true, dano_descricao = $3, dano_valor = $4, dano_status = 'reportado', updated_at = $5
-     WHERE id = $1 AND vendedor_id = $2 RETURNING id`,
-    [req.params.id, req.user.id, descricao, valor, Date.now()]
-  );
+  const { rows } = await pool.query(`SELECT id FROM locacao_itens WHERE id = $1 AND vendedor_id = $2`, [
+    req.params.id,
+    req.user.id,
+  ]);
   if (!rows.length) return res.status(404).json({ error: "Locação não encontrada." });
-  res.json({ id: rows[0].id, danoStatus: "reportado" });
+
+  await salvarFotosLocacao(req.params.id, req.files, "devolucao");
+  await pool.query(
+    `UPDATE locacao_itens SET dano_reportado = true, dano_descricao = $2, dano_valor = $3, dano_status = 'reportado', updated_at = $4
+     WHERE id = $1`,
+    [req.params.id, descricao, valor, Date.now()]
+  );
+  res.json({ id: Number(req.params.id), danoStatus: "reportado" });
 });
 
 router.get("/vendedor/repasses", requireVendedor, async (req, res) => {

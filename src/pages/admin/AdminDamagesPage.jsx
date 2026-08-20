@@ -39,6 +39,28 @@ export default function AdminDamagesPage() {
                   {l.vendedorNome} · {l.clienteNome} · {formatMoney(l.danoValor)}
                 </p>
                 <p className="text-sm text-ink mb-2">{l.danoDescricao}</p>
+                {l.fotosDevolucao.length > 0 && (
+                  <div className="flex gap-2 mb-2">
+                    {l.fotosDevolucao.map((f) => (
+                      <img key={f.id} src={`/api/uploads/${f.path}`} alt="" className="w-16 h-16 rounded-lg object-cover border border-border" />
+                    ))}
+                  </div>
+                )}
+                {l.recebimentoAvariaReportada && (
+                  <div className="bg-accent-light rounded-lg p-2 mb-2">
+                    <p className="text-xs font-semibold text-accent-dark mb-1">
+                      Atenção: cliente já reportou avaria no recebimento
+                    </p>
+                    <p className="text-xs text-ink-muted mb-1">{l.recebimentoAvariaDescricao}</p>
+                    {l.fotosRecebimento.length > 0 && (
+                      <div className="flex gap-2">
+                        {l.fotosRecebimento.map((f) => (
+                          <img key={f.id} src={`/api/uploads/${f.path}`} alt="" className="w-14 h-14 rounded-lg object-cover border border-border" />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <button onClick={() => aprovarDano(l.id)} className="text-sm font-semibold px-3 py-1.5 rounded-lg bg-danger text-white">
                   Aprovar e gerar cobrança
                 </button>

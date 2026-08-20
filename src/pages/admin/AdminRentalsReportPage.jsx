@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { CircleAlert } from "lucide-react";
 import { apiJson, formatMoney } from "../../api.js";
 import RentalStatusBadge from "../../components/RentalStatusBadge.jsx";
 
@@ -56,7 +57,14 @@ export default function AdminRentalsReportPage() {
             <tbody>
               {locacoes.map((l) => (
                 <tr key={l.id} className="border-b border-border">
-                  <td className="py-2 pr-3 font-semibold text-ink">{l.produtoTitulo}</td>
+                  <td className="py-2 pr-3 font-semibold text-ink">
+                    <span className="inline-flex items-center gap-1.5">
+                      {l.produtoTitulo}
+                      {(l.danoReportado || l.recebimentoAvariaReportada) && (
+                        <CircleAlert size={14} className="text-danger" title="Tem avaria reportada" />
+                      )}
+                    </span>
+                  </td>
                   <td className="py-2 pr-3 text-ink-muted">{l.vendedorNome}</td>
                   <td className="py-2 pr-3 text-ink-muted">
                     {l.clienteNome} ({l.clienteTelefone})

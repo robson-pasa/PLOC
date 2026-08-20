@@ -1,11 +1,24 @@
 import { Router } from "express";
 import { pool } from "../db.js";
-import { calcularFrete, geocodificarEndereco } from "../frete.js";
+import { calcularFrete, geocodificarEndereco, buscarEnderecos } from "../frete.js";
 
 const router = Router();
 
+const FRETE_ZERO = { distanciaKm: 0, valorBase: 0, valorDistancia: 0, valorPeso: 0, valorVolume: 0, valor: 0 };
+
+router.get("/buscar-endereco", async (req, res) => {
+  const q = req.query.q;
+  if (!q || q.trim().length < 5) return res.json([]);
+  try {
+    const resultados = await buscarEnderecos(q.trim());
+    res.json(resultados);
+  } catch (err) {
+    res.status(502).json({ error: err.message || "Falha ao buscar endereços." });
+  }
+});
+
 router.post("/calcular", async (req, res) => {
-  const { itens, enderecoEntrega, tipoEntregaIda, tipoEntregaVolta } = req.body || {};
+  const { itens, enderecoEntrega, enderecoLat, enderecoLng, tipoEntregaIda, tipoEntregaVolta } = req.body || {};
   if (!Array.isArray(itens) || !itens.length) {
     return res.status(400).json({ error: "Informe os itens do carrinho." });
   }
@@ -28,9 +41,13 @@ router.post("/calcular", async (req, res) => {
   const precisaEndereco = tipoEntregaIda === "entrega" || tipoEntregaVolta === "busca_agendada";
   let destino = null;
   if (precisaEndereco) {
-    if (!enderecoEntrega) return res.status(400).json({ error: "Informe o endereço de entrega." });
-    destino = await geocodificarEndereco(enderecoEntrega);
-    if (!destino) return res.status(400).json({ error: "Não foi possível localizar esse endereço." });
+    if (enderecoLat != null && enderecoLng != null) {
+      destino = { lat: Number(enderecoLat), lng: Number(enderecoLng) };
+    } else {
+      if (!enderecoEntrega) return res.status(400).json({ error: "Informe o endereço de entrega." });
+      destino = await geocodificarEndereco(enderecoEntrega);
+      if (!destino) return res.status(400).json({ error: "Não foi possível localizar esse endereço." });
+    }
   }
 
   const { rows: configRows } = await pool.query(`SELECT * FROM configuracoes WHERE id = 1`);
@@ -44,15 +61,17 @@ router.post("/calcular", async (req, res) => {
   const freteIda =
     tipoEntregaIda === "entrega"
       ? calcularFrete({ origemLat: primeiro.lat, origemLng: primeiro.lng, destinoLat: destino.lat, destinoLng: destino.lng, ...base })
-      : { distanciaKm: 0, valor: 0 };
+      : FRETE_ZERO;
 
   const freteVolta =
     tipoEntregaVolta === "busca_agendada"
       ? calcularFrete({ origemLat: primeiro.lat, origemLng: primeiro.lng, destinoLat: destino?.lat, destinoLng: destino?.lng, ...base })
-      : { distanciaKm: 0, valor: 0 };
+      : FRETE_ZERO;
 
   res.json({
     distanciaKm: destino ? freteIda.distanciaKm || freteVolta.distanciaKm : 0,
+    ida: freteIda,
+    volta: freteVolta,
     valorFreteIda: freteIda.valor,
     valorFreteVolta: freteVolta.valor,
     valorFreteTotal: Math.round((freteIda.valor + freteVolta.valor) * 100) / 100,

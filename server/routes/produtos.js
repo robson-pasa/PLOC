@@ -99,6 +99,7 @@ router.get("/", async (req, res) => {
 router.get("/:id", async (req, res) => {
   const { rows } = await pool.query(
     `SELECT p.*, c.nome AS categoria_nome, v.nome_fantasia AS vendedor_nome,
+            v.cpf_cnpj AS vendedor_cpf_cnpj, v.telefone AS vendedor_telefone,
             v.endereco_retirada AS vendedor_endereco, v.endereco_lat AS vendedor_lat, v.endereco_lng AS vendedor_lng
      FROM produtos p
      JOIN vendedores v ON v.id = p.vendedor_id AND v.status = 'aprovado'
@@ -125,8 +126,8 @@ router.get("/:id", async (req, res) => {
     pesoKg: Number(p.peso_kg),
     volumeM3: Number(p.volume_m3),
     valorDiaria: Number(p.valor_diaria),
-    valorSemanal: p.valor_semanal ? Number(p.valor_semanal) : Number(p.valor_diaria) * 7,
-    valorMensal: p.valor_mensal ? Number(p.valor_mensal) : Number(p.valor_diaria) * 30,
+    valorSemanal: p.valor_semanal ? Number(p.valor_semanal) : Number(p.valor_diaria) * 4,
+    valorMensal: p.valor_mensal ? Number(p.valor_mensal) : Number(p.valor_diaria) * 10,
     aceitaEntrega: p.aceita_entrega,
     contratoTexto: p.contrato_texto || "",
     videoPath: p.video_path,
@@ -134,6 +135,8 @@ router.get("/:id", async (req, res) => {
     categoriaNome: p.categoria_nome,
     vendedorId: p.vendedor_id,
     vendedorNome: p.vendedor_nome,
+    vendedorCpfCnpj: p.vendedor_cpf_cnpj,
+    vendedorTelefone: p.vendedor_telefone,
     enderecoRetirada,
     enderecoLat: lat,
     enderecoLng: lng,
@@ -211,8 +214,8 @@ const CAMPOS_PRODUTO = {
 
 router.post("/", requireVendedor, async (req, res) => {
   const body = req.body || {};
-  if (!body.titulo || !body.categoriaId || !body.pesoKg || !body.volumeM3 || !body.quantidadeTotal || !body.valorDiaria) {
-    return res.status(400).json({ error: "Preencha os campos obrigatórios do produto." });
+  if (!body.categoriaId) {
+    return res.status(400).json({ error: "Escolha uma categoria pra começar." });
   }
   const now = Date.now();
   const { rows } = await pool.query(
@@ -221,12 +224,12 @@ router.post("/", requireVendedor, async (req, res) => {
     [
       req.user.id,
       body.categoriaId,
-      body.titulo,
+      body.titulo || "Novo produto",
       body.descricao || null,
-      body.pesoKg,
-      body.volumeM3,
-      body.quantidadeTotal,
-      body.valorDiaria,
+      body.pesoKg || null,
+      body.volumeM3 || null,
+      body.quantidadeTotal || null,
+      body.valorDiaria || null,
       body.valorSemanal || null,
       body.valorMensal || null,
       body.aceitaEntrega !== false,
@@ -247,7 +250,7 @@ router.patch("/:id", requireVendedor, async (req, res) => {
   const body = req.body || {};
   const sets = [];
   const params = [];
-  const OPCIONAIS_NUMERICOS = new Set(["valorSemanal", "valorMensal"]);
+  const OPCIONAIS_NUMERICOS = new Set(["valorSemanal", "valorMensal", "pesoKg", "volumeM3", "quantidadeTotal", "valorDiaria"]);
   for (const [key, coluna] of Object.entries(CAMPOS_PRODUTO)) {
     if (body[key] !== undefined) {
       const valor = OPCIONAIS_NUMERICOS.has(key) && body[key] === "" ? null : body[key];
@@ -259,16 +262,21 @@ router.patch("/:id", requireVendedor, async (req, res) => {
     params.push(body.enderecoRetiradaOverride || null);
     sets.push(`endereco_retirada_override = $${params.length}`);
     if (body.enderecoRetiradaOverride) {
-      try {
-        const geo = await geocodificarEndereco(body.enderecoRetiradaOverride);
-        if (geo) {
-          params.push(geo.lat);
-          sets.push(`endereco_lat = $${params.length}`);
-          params.push(geo.lng);
-          sets.push(`endereco_lng = $${params.length}`);
+      let geo = null;
+      if (body.enderecoRetiradaOverrideLat != null && body.enderecoRetiradaOverrideLng != null) {
+        geo = { lat: Number(body.enderecoRetiradaOverrideLat), lng: Number(body.enderecoRetiradaOverrideLng) };
+      } else {
+        try {
+          geo = await geocodificarEndereco(body.enderecoRetiradaOverride);
+        } catch {
+          /* best-effort */
         }
-      } catch {
-        /* best-effort */
+      }
+      if (geo) {
+        params.push(geo.lat);
+        sets.push(`endereco_lat = $${params.length}`);
+        params.push(geo.lng);
+        sets.push(`endereco_lng = $${params.length}`);
       }
     }
   }
@@ -297,11 +305,20 @@ router.delete("/:id", requireVendedor, async (req, res) => {
 });
 
 router.post("/:id/publicar", requireVendedor, async (req, res) => {
-  const { rows } = await pool.query(`SELECT id, contrato_texto FROM produtos WHERE id = $1 AND vendedor_id = $2`, [
-    req.params.id,
-    req.user.id,
-  ]);
+  const { rows } = await pool.query(
+    `SELECT id, titulo, contrato_texto, peso_kg, volume_m3, quantidade_total, valor_diaria
+     FROM produtos WHERE id = $1 AND vendedor_id = $2`,
+    [req.params.id, req.user.id]
+  );
   if (!rows.length) return res.status(404).json({ error: "Produto não encontrado." });
+  const produto = rows[0];
+
+  if (!produto.titulo || produto.titulo === "Novo produto") {
+    return res.status(400).json({ error: "Preencha o título do produto antes de publicar." });
+  }
+  if (produto.peso_kg == null || produto.volume_m3 == null || produto.quantidade_total == null || produto.valor_diaria == null) {
+    return res.status(400).json({ error: "Preencha peso, volume, quantidade em estoque e valor da diária antes de publicar." });
+  }
 
   const { rows: fotos } = await pool.query(`SELECT count(*) FROM produto_fotos WHERE produto_id = $1`, [
     req.params.id,
@@ -309,7 +326,7 @@ router.post("/:id/publicar", requireVendedor, async (req, res) => {
   const totalFotos = Number(fotos[0].count);
   if (totalFotos < 3) return res.status(400).json({ error: "Envie pelo menos 3 fotos antes de publicar." });
   if (totalFotos > 10) return res.status(400).json({ error: "No máximo 10 fotos por produto." });
-  if (!rows[0].contrato_texto || !rows[0].contrato_texto.trim()) {
+  if (!produto.contrato_texto || !produto.contrato_texto.trim()) {
     return res.status(400).json({ error: "Preencha o contrato de locação antes de publicar." });
   }
 
