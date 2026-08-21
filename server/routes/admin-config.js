@@ -11,12 +11,28 @@ function rowToConfig(r) {
     freteTaxaPorKm: Number(r.frete_taxa_por_km),
     freteTaxaPorKg: Number(r.frete_taxa_por_kg),
     freteTaxaPorM3: Number(r.frete_taxa_por_m3),
+    plataformaRazaoSocial: r.plataforma_razao_social || "",
+    plataformaCnpj: r.plataforma_cnpj || "",
+    plataformaEndereco: r.plataforma_endereco || "",
   };
 }
 
 router.get("/", requireAdmin, async (req, res) => {
   const { rows } = await pool.query(`SELECT * FROM configuracoes WHERE id = 1`);
   res.json(rowToConfig(rows[0]));
+});
+
+router.get("/publicas", async (req, res) => {
+  const { rows } = await pool.query(`SELECT * FROM configuracoes WHERE id = 1`);
+  const c = rowToConfig(rows[0]);
+  res.json({
+    comissaoPercentual: c.comissaoPercentual,
+    plataforma: {
+      razaoSocial: c.plataformaRazaoSocial,
+      cnpj: c.plataformaCnpj,
+      endereco: c.plataformaEndereco,
+    },
+  });
 });
 
 router.patch("/", requireAdmin, async (req, res) => {
@@ -26,6 +42,9 @@ router.patch("/", requireAdmin, async (req, res) => {
     freteTaxaPorKm: "frete_taxa_por_km",
     freteTaxaPorKg: "frete_taxa_por_kg",
     freteTaxaPorM3: "frete_taxa_por_m3",
+    plataformaRazaoSocial: "plataforma_razao_social",
+    plataformaCnpj: "plataforma_cnpj",
+    plataformaEndereco: "plataforma_endereco",
   };
   const sets = [];
   const params = [];

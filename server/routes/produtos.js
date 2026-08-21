@@ -28,7 +28,7 @@ const router = Router();
 
 const PUBLIC_LIST_SQL = `
   SELECT p.id, p.titulo, p.valor_diaria, p.categoria_id, c.nome AS categoria_nome,
-         p.vendedor_id, v.nome_fantasia AS vendedor_nome,
+         p.vendedor_id, v.nome_fantasia AS vendedor_nome, v.horario_funcionamento AS vendedor_horario_funcionamento,
          (SELECT arquivo_path FROM produto_fotos WHERE produto_id = p.id ORDER BY capa DESC, ordem LIMIT 1) AS capa_path
   FROM produtos p
   JOIN vendedores v ON v.id = p.vendedor_id AND v.status = 'aprovado'
@@ -55,6 +55,7 @@ function rowToListItem(r) {
     categoriaNome: r.categoria_nome,
     vendedorId: r.vendedor_id,
     vendedorNome: r.vendedor_nome,
+    vendedorHorarioFuncionamento: r.vendedor_horario_funcionamento,
     capaPath: r.capa_path || null,
   };
 }

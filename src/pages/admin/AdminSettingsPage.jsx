@@ -12,6 +12,12 @@ const CAMPOS = [
   ["freteTaxaPorM3", "R$ por m³"],
 ];
 
+const CAMPOS_PLATAFORMA = [
+  ["plataformaRazaoSocial", "Razão social da PLOC"],
+  ["plataformaCnpj", "CNPJ da PLOC"],
+  ["plataformaEndereco", "Endereço da PLOC"],
+];
+
 export default function AdminSettingsPage() {
   const [config, setConfig] = useState(null);
   const [salvo, setSalvo] = useState(false);
@@ -49,6 +55,21 @@ export default function AdminSettingsPage() {
             />
           </label>
         ))}
+      </div>
+
+      <h2 className="text-lg font-bold text-ink mb-4 mt-8">Dados da PLOC (contrato com fornecedores)</h2>
+      <p className="text-xs text-ink-muted mb-3">
+        Usados no contrato que o fornecedor aceita ao se cadastrar. Enquanto não preenchidos, o contrato mostra um
+        placeholder no lugar.
+      </p>
+      <div className="space-y-3">
+        {CAMPOS_PLATAFORMA.map(([key, label]) => (
+          <label key={key} className="block">
+            <span className="block text-sm font-semibold text-ink mb-1">{label}</span>
+            <input className={inputClass} value={config[key] || ""} onChange={(e) => update(key, e.target.value)} />
+          </label>
+        ))}
+
         {salvo && (
           <p className="text-sm text-secondary flex items-center gap-1.5">
             <CheckCircle2 size={16} /> Salvo — vale para novas locações a partir de agora.

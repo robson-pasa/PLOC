@@ -44,29 +44,51 @@ export default function App() {
     setCarrinho(getCarrinho());
   }
 
+  // Navegação empurra estado pro histórico do navegador — sem isso, o gesto/botão nativo de
+  // "voltar" saía do app inteiro (reload) em vez de navegar dentro dele.
+  function navegar(novaPagina, extra = {}) {
+    setPage(novaPagina);
+    if ("produtoId" in extra) setSelectedProdutoId(extra.produtoId);
+    if ("categoriaId" in extra) setCategoriaFiltro(extra.categoriaId);
+    if ("busca" in extra) setBuscaFiltro(extra.busca);
+    if ("produtoEditId" in extra) setSelectedProdutoEditId(extra.produtoEditId);
+    window.history.pushState({ page: novaPagina, ...extra }, "");
+  }
+
+  useEffect(() => {
+    window.history.replaceState({ page: "home" }, "");
+    function aoVoltar(e) {
+      const state = e.state || { page: "home" };
+      setPage(state.page);
+      if ("produtoId" in state) setSelectedProdutoId(state.produtoId);
+      if ("categoriaId" in state) setCategoriaFiltro(state.categoriaId);
+      if ("busca" in state) setBuscaFiltro(state.busca);
+      if ("produtoEditId" in state) setSelectedProdutoEditId(state.produtoEditId);
+    }
+    window.addEventListener("popstate", aoVoltar);
+    return () => window.removeEventListener("popstate", aoVoltar);
+  }, []);
+
   useEffect(() => {
     if (page !== "catalogo" && categoriaFiltro !== null) setCategoriaFiltro(null);
     if (page !== "catalogo" && buscaFiltro !== null) setBuscaFiltro(null);
   }, [page]);
 
   function abrirProduto(id) {
-    setSelectedProdutoId(id);
-    setPage("produto");
+    navegar("produto", { produtoId: id });
   }
 
   function abrirCategoria(categoriaId) {
-    setCategoriaFiltro(categoriaId);
-    setPage("catalogo");
+    navegar("catalogo", { categoriaId });
   }
 
   function abrirBusca(termo) {
-    setBuscaFiltro(termo);
-    setPage("catalogo");
+    navegar("catalogo", { busca: termo });
   }
 
   function handleLoggedIn({ role, id }) {
     setAuth({ role, id });
-    setPage(role === "admin" ? "adminVendedores" : "vendedorDashboard");
+    navegar(role === "admin" ? "adminVendedores" : "vendedorDashboard");
   }
 
   function handleLoggedInCliente({ role, id }) {
@@ -75,13 +97,13 @@ export default function App() {
 
   function handleClienteLoginStandalone({ role, id }) {
     setAuth({ role, id });
-    setPage("minhasLocacoes");
+    navegar("minhasLocacoes");
   }
 
   function handleLogout() {
     setToken(null);
     setAuth({ role: null, id: null });
-    setPage("home");
+    navegar("home");
   }
 
   const carrinhoQtd = carrinho ? carrinho.itens.reduce((s, i) => s + i.quantidade, 0) : 0;
@@ -94,13 +116,13 @@ export default function App() {
     content = (
       <ProductDetailPage
         produtoId={selectedProdutoId}
-        onBack={() => setPage("catalogo")}
+        onBack={() => navegar("catalogo")}
         onCarrinhoAtualizado={atualizarCarrinho}
-        onIrParaCarrinho={() => setPage("carrinho")}
+        onIrParaCarrinho={() => navegar("carrinho")}
       />
     );
   } else if (page === "carrinho") {
-    content = <CartPage carrinho={carrinho} onCarrinhoAtualizado={atualizarCarrinho} setPage={setPage} />;
+    content = <CartPage carrinho={carrinho} onCarrinhoAtualizado={atualizarCarrinho} setPage={navegar} />;
   } else if (page === "checkout") {
     content = carrinho ? (
       <CheckoutPage
@@ -109,12 +131,12 @@ export default function App() {
         onLoggedInCliente={handleLoggedInCliente}
         onCheckoutComplete={(resultado) => {
           setCheckoutResultado(resultado);
-          setPage("pagamento");
+          navegar("pagamento");
         }}
-        setPage={setPage}
+        setPage={navegar}
       />
     ) : (
-      <CartPage carrinho={carrinho} onCarrinhoAtualizado={atualizarCarrinho} setPage={setPage} />
+      <CartPage carrinho={carrinho} onCarrinhoAtualizado={atualizarCarrinho} setPage={navegar} />
     );
   } else if (page === "pagamento") {
     content = checkoutResultado ? (
@@ -123,12 +145,12 @@ export default function App() {
         onConcluido={() => {
           atualizarCarrinho();
           setCheckoutResultado(null);
-          setPage("minhasLocacoes");
+          navegar("minhasLocacoes");
         }}
       />
     ) : (
       <HomePage
-        setPage={setPage}
+        setPage={navegar}
         onOpenProduto={abrirProduto}
         onOpenCategoria={abrirCategoria}
         onBuscar={abrirBusca}
@@ -141,44 +163,38 @@ export default function App() {
       auth.role === "cliente" ? (
         <MyRentalsPage />
       ) : (
-        <ClientLoginPage onLoggedIn={handleClienteLoginStandalone} setPage={setPage} />
+        <ClientLoginPage onLoggedIn={handleClienteLoginStandalone} setPage={navegar} />
       );
   } else if (page === "clienteLogin") {
-    content = <ClientLoginPage onLoggedIn={handleClienteLoginStandalone} setPage={setPage} />;
+    content = <ClientLoginPage onLoggedIn={handleClienteLoginStandalone} setPage={navegar} />;
   } else if (page === "vendedorCadastro") {
-    content = <VendorSignupPage setPage={setPage} />;
+    content = <VendorSignupPage setPage={navegar} />;
   } else if (page === "login") {
-    content = <LoginPage onLoggedIn={handleLoggedIn} setPage={setPage} />;
+    content = <LoginPage onLoggedIn={handleLoggedIn} setPage={navegar} />;
   } else if (page === "vendedorDashboard") {
     content =
       auth.role === "vendedor" ? (
         <VendorDashboardPage
           vendedorId={auth.id}
-          onEditarProduto={(id) => {
-            setSelectedProdutoEditId(id);
-            setPage("vendedorProdutoEditar");
-          }}
-          onNovoProduto={() => {
-            setSelectedProdutoEditId(null);
-            setPage("vendedorProdutoEditar");
-          }}
+          onEditarProduto={(id) => navegar("vendedorProdutoEditar", { produtoEditId: id })}
+          onNovoProduto={() => navegar("vendedorProdutoEditar", { produtoEditId: null })}
         />
       ) : (
-        <LoginPage onLoggedIn={handleLoggedIn} setPage={setPage} />
+        <LoginPage onLoggedIn={handleLoggedIn} setPage={navegar} />
       );
   } else if (page === "vendedorProdutoEditar") {
     content =
       auth.role === "vendedor" ? (
-        <VendorProductEditPage produtoId={selectedProdutoEditId} onBack={() => setPage("vendedorDashboard")} />
+        <VendorProductEditPage produtoId={selectedProdutoEditId} onBack={() => navegar("vendedorDashboard")} />
       ) : (
-        <LoginPage onLoggedIn={handleLoggedIn} setPage={setPage} />
+        <LoginPage onLoggedIn={handleLoggedIn} setPage={navegar} />
       );
   } else if (page === "adminVendedores") {
-    content = auth.role === "admin" ? <AdminDashboardPage /> : <LoginPage onLoggedIn={handleLoggedIn} setPage={setPage} />;
+    content = auth.role === "admin" ? <AdminDashboardPage /> : <LoginPage onLoggedIn={handleLoggedIn} setPage={navegar} />;
   } else {
     content = (
       <HomePage
-        setPage={setPage}
+        setPage={navegar}
         onOpenProduto={abrirProduto}
         onOpenCategoria={abrirCategoria}
         onBuscar={abrirBusca}
@@ -190,7 +206,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-bg text-ink">
-      <Header page={page} setPage={setPage} role={auth.role} isAuthed={!!auth.role} onLogout={handleLogout} carrinhoQtd={carrinhoQtd} />
+      <Header page={page} setPage={navegar} role={auth.role} isAuthed={!!auth.role} onLogout={handleLogout} carrinhoQtd={carrinhoQtd} />
       {content}
     </div>
   );

@@ -2,6 +2,7 @@ import { Router } from "express";
 import { pool } from "../db.js";
 import { checkAdminLogin, signToken, hashPassword, comparePassword } from "../auth.js";
 import { geocodificarEndereco } from "../frete.js";
+import { montarContratoPlataforma } from "../contrato.js";
 import * as sms from "../providers/sms.js";
 
 const router = Router();
@@ -45,9 +46,13 @@ router.post("/vendedor/cadastro", async (req, res) => {
     enderecoRetiradaLng,
     raioEntregaKm,
     chavePix,
+    contratoPlataformaAceito,
   } = req.body || {};
   if (!nomeFantasia || !cpfCnpj || !email || !senha || !telefone || !enderecoRetirada) {
     return res.status(400).json({ error: "Preencha todos os campos obrigatórios." });
+  }
+  if (contratoPlataformaAceito !== true) {
+    return res.status(400).json({ error: "É preciso aceitar o contrato com a PLOC para se cadastrar." });
   }
 
   const { rows: existentes } = await pool.query(`SELECT 1 FROM vendedores WHERE lower(email) = lower($1)`, [email]);
@@ -67,12 +72,41 @@ router.post("/vendedor/cadastro", async (req, res) => {
     }
   }
 
+  const { rows: configRows } = await pool.query(`SELECT * FROM configuracoes WHERE id = 1`);
+  const config = configRows[0];
+  const contratoPlataformaTexto = montarContratoPlataforma({
+    vendedor: { nomeFantasia, cpfCnpj, telefone, email },
+    comissaoPercentual: config.comissao_percentual,
+    plataforma: {
+      razaoSocial: config.plataforma_razao_social,
+      cnpj: config.plataforma_cnpj,
+      endereco: config.plataforma_endereco,
+    },
+  });
+
   const senhaHash = await hashPassword(senha);
   const now = Date.now();
   const { rows } = await pool.query(
-    `INSERT INTO vendedores (nome_fantasia, cpf_cnpj, email, senha_hash, telefone, endereco_retirada, endereco_lat, endereco_lng, raio_entrega_km, chave_pix, status, created_at, updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pendente',$11,$11) RETURNING id`,
-    [nomeFantasia, cpfCnpj, email, senhaHash, telefone, enderecoRetirada, lat, lng, raioEntregaKm || null, chavePix || null, now]
+    `INSERT INTO vendedores (
+       nome_fantasia, cpf_cnpj, email, senha_hash, telefone, endereco_retirada, endereco_lat, endereco_lng,
+       raio_entrega_km, chave_pix, contrato_plataforma_texto_snapshot, contrato_plataforma_aceito_em,
+       status, created_at, updated_at
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pendente',$13,$13) RETURNING id`,
+    [
+      nomeFantasia,
+      cpfCnpj,
+      email,
+      senhaHash,
+      telefone,
+      enderecoRetirada,
+      lat,
+      lng,
+      raioEntregaKm || null,
+      chavePix || null,
+      contratoPlataformaTexto,
+      now,
+      now,
+    ]
   );
   res.status(201).json({ id: rows[0].id });
 });

@@ -38,6 +38,9 @@ export async function initDb() {
   await pool.query(`ALTER TABLE vendedores ADD COLUMN IF NOT EXISTS raio_entrega_km NUMERIC(6,1);`);
   // Dias e horários de despacho, usados pra estimar quando o pedido sai pro cliente.
   await pool.query(`ALTER TABLE vendedores ADD COLUMN IF NOT EXISTS horario_funcionamento JSONB;`);
+  // Contrato de plataforma (PLOC <-> fornecedor) aceito no cadastro — snapshot, nunca recalculado depois.
+  await pool.query(`ALTER TABLE vendedores ADD COLUMN IF NOT EXISTS contrato_plataforma_texto_snapshot TEXT;`);
+  await pool.query(`ALTER TABLE vendedores ADD COLUMN IF NOT EXISTS contrato_plataforma_aceito_em BIGINT;`);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS categorias (
@@ -130,12 +133,18 @@ export async function initDb() {
       frete_taxa_por_km NUMERIC(10,2) NOT NULL DEFAULT 1.5,
       frete_taxa_por_kg NUMERIC(10,2) NOT NULL DEFAULT 0.5,
       frete_taxa_por_m3 NUMERIC(10,2) NOT NULL DEFAULT 20,
+      plataforma_razao_social TEXT,
+      plataforma_cnpj TEXT,
+      plataforma_endereco TEXT,
       CONSTRAINT configuracoes_singleton CHECK (id = 1)
     );
   `);
   await pool.query(`
     INSERT INTO configuracoes (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
   `);
+  await pool.query(`ALTER TABLE configuracoes ADD COLUMN IF NOT EXISTS plataforma_razao_social TEXT;`);
+  await pool.query(`ALTER TABLE configuracoes ADD COLUMN IF NOT EXISTS plataforma_cnpj TEXT;`);
+  await pool.query(`ALTER TABLE configuracoes ADD COLUMN IF NOT EXISTS plataforma_endereco TEXT;`);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS pedidos (
@@ -219,6 +228,7 @@ export async function initDb() {
     CREATE TABLE IF NOT EXISTS pagamentos (
       id SERIAL PRIMARY KEY,
       pedido_id INTEGER NOT NULL REFERENCES pedidos(id) ON DELETE CASCADE,
+      locacao_item_id INTEGER REFERENCES locacao_itens(id),
       provider TEXT NOT NULL DEFAULT 'simulado',
       metodo TEXT NOT NULL CHECK (metodo IN ('pix','cartao')),
       provider_payment_id TEXT,
@@ -231,6 +241,8 @@ export async function initDb() {
     );
   `);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_pagamentos_pedido ON pagamentos (pedido_id);`);
+  // Vincula um pagamento a um item de locação específico — usado pelas cobranças de avaria (o pagamento do aluguel original fica sem isso).
+  await pool.query(`ALTER TABLE pagamentos ADD COLUMN IF NOT EXISTS locacao_item_id INTEGER REFERENCES locacao_itens(id);`);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS repasses (

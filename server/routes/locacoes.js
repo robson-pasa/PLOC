@@ -26,7 +26,9 @@ const ITEM_SELECT = `
   (SELECT json_agg(json_build_object('id', f.id, 'path', f.arquivo_path) ORDER BY f.criado_em)
      FROM locacao_fotos f WHERE f.locacao_item_id = li.id AND f.tipo = 'recebimento') AS fotos_recebimento,
   (SELECT json_agg(json_build_object('id', f.id, 'path', f.arquivo_path) ORDER BY f.criado_em)
-     FROM locacao_fotos f WHERE f.locacao_item_id = li.id AND f.tipo = 'devolucao') AS fotos_devolucao
+     FROM locacao_fotos f WHERE f.locacao_item_id = li.id AND f.tipo = 'devolucao') AS fotos_devolucao,
+  (SELECT json_build_object('id', pg.id, 'status', pg.status, 'metodo', pg.metodo, 'valor', pg.valor, 'qrCodeTexto', pg.qr_code_texto)
+     FROM pagamentos pg WHERE pg.locacao_item_id = li.id ORDER BY pg.created_at DESC LIMIT 1) AS dano_pagamento
 `;
 
 function rowToItem(r) {
@@ -53,6 +55,7 @@ function rowToItem(r) {
     recebimentoAvariaDescricao: r.recebimento_avaria_descricao,
     recebimentoAvariaReportadaEm: r.recebimento_avaria_reportada_em ? Number(r.recebimento_avaria_reportada_em) : null,
     fotosRecebimento: r.fotos_recebimento || [],
+    danoPagamento: r.dano_pagamento || null,
     tipoEntregaIda: r.tipo_entrega_ida,
     tipoEntregaVolta: r.tipo_entrega_volta,
     enderecoEntrega: r.endereco_entrega,
@@ -82,13 +85,15 @@ async function salvarFotosLocacao(locacaoItemId, files, tipo) {
 
 router.get("/minhas", requireCliente, async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT ${ITEM_SELECT} FROM locacao_itens li
+    `SELECT ${ITEM_SELECT}, v.nome_fantasia AS vendedor_nome, v.telefone AS vendedor_telefone
+     FROM locacao_itens li
      JOIN pedidos pe ON pe.id = li.pedido_id
      JOIN produtos p ON p.id = li.produto_id
+     JOIN vendedores v ON v.id = li.vendedor_id
      WHERE pe.cliente_id = $1 ORDER BY pe.created_at DESC`,
     [req.user.id]
   );
-  res.json(rows.map(rowToItem));
+  res.json(rows.map((r) => ({ ...rowToItem(r), vendedorNome: r.vendedor_nome, vendedorTelefone: r.vendedor_telefone })));
 });
 
 router.post("/:id/solicitar-devolucao", requireCliente, async (req, res) => {
@@ -133,17 +138,107 @@ router.post(
   }
 );
 
+router.post("/:id/pagar-dano", requireCliente, async (req, res) => {
+  const { formaPagamento, dadosCartao } = req.body || {};
+  if (!["pix", "cartao"].includes(formaPagamento)) {
+    return res.status(400).json({ error: "Escolha a forma de pagamento (pix ou cartão)." });
+  }
+  const { rows } = await pool.query(
+    `SELECT li.id, li.pedido_id, li.dano_valor, li.dano_status FROM locacao_itens li
+     JOIN pedidos pe ON pe.id = li.pedido_id
+     WHERE li.id = $1 AND pe.cliente_id = $2`,
+    [req.params.id, req.user.id]
+  );
+  if (!rows.length || rows[0].dano_status !== "aprovado_admin") {
+    return res.status(400).json({ error: "Não há cobrança de avaria liberada para pagamento nessa locação." });
+  }
+  const item = rows[0];
+
+  let cobranca;
+  if (formaPagamento === "pix") {
+    cobranca = await pagamento.criarCobrancaPix({
+      pedidoId: item.pedido_id,
+      valorCentavos: Math.round(Number(item.dano_valor) * 100),
+      descricao: `Cobrança de avaria — locação #${item.id}`,
+      referenciaExterna: `dano-${item.id}`,
+    });
+  } else {
+    cobranca = await pagamento.criarCobrancaCartao({
+      pedidoId: item.pedido_id,
+      valorCentavos: Math.round(Number(item.dano_valor) * 100),
+      dadosCartao,
+      parcelas: 1,
+      referenciaExterna: `dano-${item.id}`,
+    });
+  }
+
+  const now = Date.now();
+  const { rows: pagamentoRows } = await pool.query(
+    `INSERT INTO pagamentos (pedido_id, locacao_item_id, provider, metodo, provider_payment_id, status, valor, qr_code_texto, payload_bruto, created_at, updated_at)
+     VALUES ($1,$2,'simulado',$3,$4,$5,$6,$7,$8,$9,$9) RETURNING id`,
+    [
+      item.pedido_id,
+      item.id,
+      formaPagamento,
+      cobranca.providerPaymentId,
+      cobranca.status,
+      item.dano_valor,
+      cobranca.qrCodeTexto || null,
+      JSON.stringify({ tipo: "dano", ...cobranca }),
+      now,
+    ]
+  );
+  await pool.query(`UPDATE locacao_itens SET dano_status = 'cobranca_gerada', updated_at = $2 WHERE id = $1`, [
+    item.id,
+    now,
+  ]);
+  if (cobranca.status === "aprovado") {
+    await pool.query(`UPDATE locacao_itens SET dano_status = 'pago', updated_at = $2 WHERE id = $1`, [item.id, now]);
+  }
+
+  res.status(201).json({
+    pagamentoId: pagamentoRows[0].id,
+    status: cobranca.status,
+    qrCodeBase64: cobranca.qrCodeBase64 || null,
+    qrCodeTexto: cobranca.qrCodeTexto || null,
+    expiraEm: cobranca.expiraEm || null,
+  });
+});
+
+router.post("/danos-pagamentos/:id/simular-aprovacao", requireCliente, async (req, res) => {
+  if ((process.env.PAYMENT_PROVIDER || "simulado") !== "simulado") {
+    return res.status(400).json({ error: "Disponível apenas em modo de pagamento simulado." });
+  }
+  const { rows } = await pool.query(
+    `SELECT pg.id, pg.locacao_item_id FROM pagamentos pg
+     JOIN locacao_itens li ON li.id = pg.locacao_item_id
+     JOIN pedidos pe ON pe.id = li.pedido_id
+     WHERE pg.id = $1 AND pe.cliente_id = $2`,
+    [req.params.id, req.user.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: "Pagamento não encontrado." });
+  const { id: pagamentoId, locacao_item_id: locacaoItemId } = rows[0];
+
+  const now = Date.now();
+  await pool.query(`UPDATE pagamentos SET status = 'aprovado', updated_at = $2 WHERE id = $1`, [pagamentoId, now]);
+  await pool.query(`UPDATE locacao_itens SET dano_status = 'pago', updated_at = $2 WHERE id = $1`, [locacaoItemId, now]);
+
+  res.json({ id: locacaoItemId, danoStatus: "pago" });
+});
+
 // ---------- Vendedor ----------
 
 router.get("/vendedor", requireVendedor, async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT ${ITEM_SELECT} FROM locacao_itens li
+    `SELECT ${ITEM_SELECT}, c.nome AS cliente_nome, c.telefone AS cliente_telefone
+     FROM locacao_itens li
      JOIN pedidos pe ON pe.id = li.pedido_id
      JOIN produtos p ON p.id = li.produto_id
+     JOIN clientes c ON c.id = pe.cliente_id
      WHERE li.vendedor_id = $1 ORDER BY pe.created_at DESC`,
     [req.user.id]
   );
-  res.json(rows.map(rowToItem));
+  res.json(rows.map((r) => ({ ...rowToItem(r), clienteNome: r.cliente_nome, clienteTelefone: r.cliente_telefone })));
 });
 
 router.post("/:id/confirmar-retirada", requireVendedor, async (req, res) => {
@@ -271,32 +366,17 @@ router.post("/admin/:id/cancelar", requireAdmin, async (req, res) => {
 
 router.post("/admin/danos/:id/aprovar", requireAdmin, async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT li.id, li.pedido_id, li.dano_valor, li.dano_status FROM locacao_itens li WHERE li.id = $1`,
+    `SELECT li.id, li.dano_status FROM locacao_itens li WHERE li.id = $1`,
     [req.params.id]
   );
   if (!rows.length || rows[0].dano_status !== "reportado") {
     return res.status(400).json({ error: "Não há dano reportado pendente de aprovação para essa locação." });
   }
-  const item = rows[0];
-  const cobranca = await pagamento.criarCobrancaPix({
-    pedidoId: item.pedido_id,
-    valorCentavos: Math.round(Number(item.dano_valor) * 100),
-    descricao: `Cobrança de dano — locação #${item.id}`,
-    referenciaExterna: `dano-${item.id}`,
-  });
-
-  const now = Date.now();
-  await pool.query(
-    `INSERT INTO pagamentos (pedido_id, provider, metodo, provider_payment_id, status, valor, qr_code_texto, payload_bruto, created_at, updated_at)
-     VALUES ($1,'simulado','pix',$2,$3,$4,$5,$6,$7,$7)`,
-    [item.pedido_id, cobranca.providerPaymentId, cobranca.status, item.dano_valor, cobranca.qrCodeTexto, JSON.stringify({ tipo: "dano", locacaoItemId: item.id, ...cobranca }), now]
-  );
-  await pool.query(`UPDATE locacao_itens SET dano_status = 'cobranca_gerada', updated_at = $2 WHERE id = $1`, [
+  await pool.query(`UPDATE locacao_itens SET dano_status = 'aprovado_admin', updated_at = $2 WHERE id = $1`, [
     req.params.id,
-    now,
+    Date.now(),
   ]);
-
-  res.json({ id: item.id, danoStatus: "cobranca_gerada", qrCodeBase64: cobranca.qrCodeBase64, qrCodeTexto: cobranca.qrCodeTexto });
+  res.json({ id: rows[0].id, danoStatus: "aprovado_admin" });
 });
 
 router.get("/admin/repasses", requireAdmin, async (req, res) => {

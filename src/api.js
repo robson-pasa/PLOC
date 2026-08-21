@@ -135,6 +135,33 @@ TERMOS E CONDIÇÕES:`;
   return corpo ? `${cabecalho}\n${corpo}` : cabecalho;
 }
 
+// Espelha server/contrato.js's montarContratoPlataforma — só pra pré-visualização antes do cadastro.
+// O servidor sempre monta a versão oficial de novo na hora de gravar.
+export function montarContratoPlataformaPreview({ nomeFantasia, cpfCnpj, telefone, email, comissaoPercentual, plataforma }) {
+  const razaoSocial = plataforma?.razaoSocial || "PLOC — Plataforma de Locações [razão social a definir]";
+  const cnpj = plataforma?.cnpj || "[CNPJ a definir]";
+  const endereco = plataforma?.endereco || "[endereço a definir]";
+
+  return `CONTRATO DE INTERMEDIAÇÃO E AUTORIZAÇÃO DE COMISSÃO
+
+PLATAFORMA: ${razaoSocial}
+CNPJ: ${cnpj}
+Endereço: ${endereco}
+
+FORNECEDOR: ${nomeFantasia || "(preencha seus dados acima)"}
+CPF/CNPJ: ${cpfCnpj || "—"}
+Telefone: ${telefone || "—"}
+Email: ${email || "—"}
+
+TERMOS E CONDIÇÕES:
+1. A PLOC atua exclusivamente como plataforma de intermediação entre o FORNECEDOR e os clientes, aproximando as partes e processando pagamentos em nome do FORNECEDOR.
+2. O FORNECEDOR autoriza a PLOC a reter, sobre o valor de cada locação realizada através da plataforma, uma comissão de ${Number(comissaoPercentual || 0).toFixed(2)}% (podendo ser atualizada pela PLOC, aplicando-se a partir de então apenas às novas locações).
+3. O FORNECEDOR é o único responsável pelo produto anunciado e locado, incluindo seu estado de conservação, funcionamento, adequação ao uso, conformidade com normas legais aplicáveis, e por quaisquer danos, acidentes ou prejuízos causados a terceiros pelo uso do produto.
+4. A PLOC não é proprietária, locadora, fabricante nem detentora do produto locado, e não possui qualquer responsabilidade sobre o produto, seu estado ou os termos do contrato de locação firmado entre o FORNECEDOR e o cliente.
+5. Eventuais disputas sobre avarias, danos ou cobranças relacionadas ao produto são de responsabilidade do FORNECEDOR perante o cliente, cabendo à PLOC apenas viabilizar a comunicação e o processamento do pagamento entre as partes.
+6. Este contrato é aceito eletronicamente no momento do cadastro do FORNECEDOR na plataforma.`;
+}
+
 // ---------- Carrinho (client-side, um vendedor por vez) ----------
 
 export function getCarrinho() {

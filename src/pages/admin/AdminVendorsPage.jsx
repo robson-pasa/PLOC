@@ -1,6 +1,32 @@
 import { useEffect, useState } from "react";
-import { Check, X, Pause, Play } from "lucide-react";
+import { Check, X, Pause, Play, Phone, Mail, MapPin, Wallet, Radar } from "lucide-react";
 import { apiJson } from "../../api.js";
+
+function ContatoFornecedor({ v }) {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs text-ink-muted mt-1">
+      <a href={`tel:${v.telefone}`} className="inline-flex items-center gap-1.5 hover:text-ink">
+        <Phone size={12} /> {v.telefone}
+      </a>
+      <a href={`mailto:${v.email}`} className="inline-flex items-center gap-1.5 hover:text-ink truncate">
+        <Mail size={12} /> {v.email}
+      </a>
+      <span className="inline-flex items-center gap-1.5 col-span-1 sm:col-span-2">
+        <MapPin size={12} /> {v.enderecoRetirada}
+      </span>
+      {v.chavePix && (
+        <span className="inline-flex items-center gap-1.5">
+          <Wallet size={12} /> PIX: {v.chavePix}
+        </span>
+      )}
+      {v.raioEntregaKm != null && (
+        <span className="inline-flex items-center gap-1.5">
+          <Radar size={12} /> Entrega até {v.raioEntregaKm} km
+        </span>
+      )}
+    </div>
+  );
+}
 
 const STATUS_STYLE = {
   pendente: "bg-accent-light text-accent-dark",
@@ -39,11 +65,9 @@ export default function AdminVendorsPage() {
         {pendentes.map((v) => (
           <div key={v.id} className="bg-surface border border-border rounded-xl p-4">
             <p className="font-bold text-ink">{v.nomeFantasia}</p>
-            <p className="text-xs text-ink-muted">
-              {v.email} · {v.telefone} · {v.cpfCnpj}
-            </p>
-            <p className="text-xs text-ink-muted mb-3">{v.enderecoRetirada}</p>
-            <div className="flex gap-2">
+            <p className="text-xs text-ink-muted">CPF/CNPJ: {v.cpfCnpj}</p>
+            <ContatoFornecedor v={v} />
+            <div className="flex gap-2 mt-3">
               <button onClick={() => acao(v.id, "aprovar")} className="inline-flex items-center gap-1 text-sm font-semibold px-3 py-1.5 rounded-lg bg-secondary text-white">
                 <Check size={14} /> Aprovar
               </button>
@@ -61,10 +85,10 @@ export default function AdminVendorsPage() {
       ) : (
         <div className="space-y-2">
           {outros.map((v) => (
-            <div key={v.id} className="flex items-center justify-between gap-3 bg-surface border border-border rounded-xl p-3">
+            <div key={v.id} className="flex items-start justify-between gap-3 bg-surface border border-border rounded-xl p-3">
               <div className="min-w-0">
                 <p className="font-semibold text-ink truncate">{v.nomeFantasia}</p>
-                <p className="text-xs text-ink-muted truncate">{v.email}</p>
+                <ContatoFornecedor v={v} />
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <span className={`text-xs font-semibold px-2 py-1 rounded-full ${STATUS_STYLE[v.status]}`}>{v.status}</span>

@@ -23,6 +23,13 @@ export default function AdminDamagesPage() {
   }
 
   const danosPendentes = locacoes.filter((l) => l.danoStatus === "reportado");
+  const danosEmAndamento = locacoes.filter((l) => ["aprovado_admin", "cobranca_gerada", "pago"].includes(l.danoStatus));
+
+  const STATUS_LABEL = {
+    aprovado_admin: "Aguardando o cliente escolher forma de pagamento",
+    cobranca_gerada: "Cobrança gerada, aguardando pagamento",
+    pago: "Pago",
+  };
 
   return (
     <div className="space-y-8">
@@ -64,6 +71,27 @@ export default function AdminDamagesPage() {
                 <button onClick={() => aprovarDano(l.id)} className="text-sm font-semibold px-3 py-1.5 rounded-lg bg-danger text-white">
                   Aprovar e gerar cobrança
                 </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div>
+        <h2 className="text-lg font-bold text-ink mb-4">Cobranças de avaria em andamento</h2>
+        {danosEmAndamento.length === 0 ? (
+          <p className="text-ink-muted text-sm">Nenhuma cobrança de avaria em andamento.</p>
+        ) : (
+          <div className="space-y-2">
+            {danosEmAndamento.map((l) => (
+              <div key={l.id} className="flex items-center justify-between bg-surface border border-border rounded-lg p-3 text-sm">
+                <span>
+                  {l.produtoTitulo} — {l.vendedorNome} · {l.clienteNome}
+                </span>
+                <span className="font-semibold">{formatMoney(l.danoValor)}</span>
+                <span className={l.danoStatus === "pago" ? "text-secondary font-semibold" : "text-accent-dark"}>
+                  {STATUS_LABEL[l.danoStatus]}
+                </span>
               </div>
             ))}
           </div>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { apiJson, postJson, formatMoney, setToken, decodeToken, montarContratoPreview } from "../../api.js";
+import { ArrowLeft, Clock } from "lucide-react";
+import { apiJson, postJson, formatMoney, setToken, decodeToken, montarContratoPreview, formatarPrevisaoDespacho } from "../../api.js";
 import ContractAcceptBox from "../../components/ContractAcceptBox.jsx";
 import AddressAutocomplete from "../../components/AddressAutocomplete.jsx";
 import OtpInput from "../../components/OtpInput.jsx";
@@ -157,6 +158,13 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-8 pb-24 space-y-6">
+      <button
+        onClick={() => setPage("carrinho")}
+        className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-muted hover:text-ink"
+      >
+        <ArrowLeft size={16} />
+        Voltar
+      </button>
       <h1 className="text-2xl font-bold text-ink">Checkout</h1>
 
       <section className="space-y-3">
@@ -237,9 +245,15 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
                 valorDiaria: item.valorDiaria,
               })
             : "Carregando contrato...";
+          const previsaoDespacho = produto ? formatarPrevisaoDespacho(produto.vendedorHorarioFuncionamento) : null;
           return (
             <div key={item.produtoId}>
               <p className="text-sm font-semibold text-ink mb-1">{item.titulo}</p>
+              {previsaoDespacho && (
+                <p className="flex items-center gap-1.5 text-xs text-ink-muted mb-2">
+                  <Clock size={13} /> {previsaoDespacho}
+                </p>
+              )}
               <ContractAcceptBox
                 contratoTexto={contratoTexto}
                 aceito={!!aceitos[item.produtoId]}

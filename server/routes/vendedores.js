@@ -14,7 +14,8 @@ router.get("/", async (req, res) => {
 
 router.get("/admin", requireAdmin, async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT id, nome_fantasia, cpf_cnpj, email, telefone, endereco_retirada, chave_pix, status, created_at
+    `SELECT id, nome_fantasia, cpf_cnpj, email, telefone, endereco_retirada, endereco_lat, endereco_lng,
+            raio_entrega_km, horario_funcionamento, chave_pix, status, created_at
      FROM vendedores ORDER BY CASE status WHEN 'pendente' THEN 0 ELSE 1 END, created_at DESC`
   );
   res.json(
@@ -25,6 +26,10 @@ router.get("/admin", requireAdmin, async (req, res) => {
       email: r.email,
       telefone: r.telefone,
       enderecoRetirada: r.endereco_retirada,
+      enderecoLat: r.endereco_lat,
+      enderecoLng: r.endereco_lng,
+      raioEntregaKm: r.raio_entrega_km ? Number(r.raio_entrega_km) : null,
+      horarioFuncionamento: r.horario_funcionamento,
       chavePix: r.chave_pix,
       status: r.status,
       createdAt: Number(r.created_at),

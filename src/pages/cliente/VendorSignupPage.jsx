@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
-import { postJson } from "../../api.js";
+import { apiJson, postJson, montarContratoPlataformaPreview } from "../../api.js";
 import AddressAutocomplete from "../../components/AddressAutocomplete.jsx";
 import DeliveryRadiusMap from "../../components/DeliveryRadiusMap.jsx";
+import ContractAcceptBox from "../../components/ContractAcceptBox.jsx";
 
 const EMPTY = {
   nomeFantasia: "",
@@ -29,9 +30,15 @@ export default function VendorSignupPage({ setPage }) {
   const [form, setForm] = useState(EMPTY);
   const [endereco, setEndereco] = useState(null);
   const [raioEntregaKm, setRaioEntregaKm] = useState(null);
+  const [config, setConfig] = useState(null);
+  const [contratoAceito, setContratoAceito] = useState(false);
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState("");
   const [feito, setFeito] = useState(false);
+
+  useEffect(() => {
+    apiJson("/admin-config/publicas").then(setConfig).catch(() => {});
+  }, []);
 
   function update(field, value) {
     setForm((f) => ({ ...f, [field]: value }));
@@ -44,6 +51,10 @@ export default function VendorSignupPage({ setPage }) {
       setErro("Selecione o endereço de retirada na lista de sugestões.");
       return;
     }
+    if (!contratoAceito) {
+      setErro("É preciso aceitar o contrato com a PLOC para se cadastrar.");
+      return;
+    }
     setLoading(true);
     try {
       await postJson("/auth/vendedor/cadastro", {
@@ -52,6 +63,7 @@ export default function VendorSignupPage({ setPage }) {
         enderecoRetiradaLat: endereco.lat,
         enderecoRetiradaLng: endereco.lng,
         raioEntregaKm,
+        contratoPlataformaAceito: true,
       });
       setFeito(true);
     } catch (err) {
@@ -60,6 +72,15 @@ export default function VendorSignupPage({ setPage }) {
       setLoading(false);
     }
   }
+
+  const contratoTexto = montarContratoPlataformaPreview({
+    nomeFantasia: form.nomeFantasia,
+    cpfCnpj: form.cpfCnpj,
+    telefone: form.telefone,
+    email: form.email,
+    comissaoPercentual: config?.comissaoPercentual,
+    plataforma: config?.plataforma,
+  });
 
   if (feito) {
     return (
@@ -102,6 +123,14 @@ export default function VendorSignupPage({ setPage }) {
         <Field label="Chave PIX para receber os pagamentos">
           <input className={inputClass} value={form.chavePix} onChange={(e) => update("chavePix", e.target.value)} />
         </Field>
+
+        <ContractAcceptBox
+          contratoTexto={contratoTexto}
+          aceito={contratoAceito}
+          onChange={setContratoAceito}
+          titulo="Contrato com a PLOC"
+          textoAceite="Li e aceito o contrato de intermediação com a PLOC, incluindo a autorização de comissão e que sou o único responsável pelo produto que anunciar."
+        />
 
         {erro && <p className="text-sm text-danger">{erro}</p>}
 

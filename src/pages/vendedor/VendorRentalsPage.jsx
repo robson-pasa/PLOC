@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, Phone } from "lucide-react";
 import { apiJson, formatMoney } from "../../api.js";
 import RentalStatusBadge from "../../components/RentalStatusBadge.jsx";
+import WhatsAppLink from "../../components/WhatsAppLink.jsx";
 
 export default function VendorRentalsPage() {
   const [locacoes, setLocacoes] = useState([]);
@@ -50,6 +51,10 @@ export default function VendorRentalsPage() {
     }
   }
 
+  const locacoesOrdenadas = [...locacoes].sort(
+    (a, b) => (b.recebimentoAvariaReportada ? 1 : 0) - (a.recebimentoAvariaReportada ? 1 : 0)
+  );
+
   return (
     <div>
       <h2 className="text-lg font-bold text-ink mb-4">Locações recebidas</h2>
@@ -59,7 +64,7 @@ export default function VendorRentalsPage() {
         <p className="text-ink-muted">Nenhuma locação ainda.</p>
       ) : (
         <div className="space-y-3">
-          {locacoes.map((l) => (
+          {locacoesOrdenadas.map((l) => (
             <div key={l.id} className="bg-surface border border-border rounded-xl p-3">
               <div className="flex items-start justify-between gap-3 mb-2">
                 <div>
@@ -73,10 +78,18 @@ export default function VendorRentalsPage() {
               </div>
 
               {l.recebimentoAvariaReportada && (
-                <p className="flex items-center gap-1.5 text-xs text-accent-dark bg-accent-light rounded-lg px-2 py-1 mb-2">
-                  <CircleAlert size={13} />
-                  O cliente reportou uma avaria já no recebimento — confira antes de contestar dano na devolução.
-                </p>
+                <div className="bg-accent-light rounded-lg px-2 py-1.5 mb-2">
+                  <p className="flex items-center gap-1.5 text-xs text-accent-dark">
+                    <CircleAlert size={13} />
+                    O cliente reportou uma avaria já no recebimento — confira antes de contestar dano na devolução.
+                  </p>
+                  <div className="flex items-center gap-3 mt-1 text-xs text-accent-dark">
+                    <span className="inline-flex items-center gap-1">
+                      <Phone size={12} /> {l.clienteNome}: {l.clienteTelefone}
+                    </span>
+                    <WhatsAppLink telefone={l.clienteTelefone} texto="Responder no WhatsApp" />
+                  </div>
+                </div>
               )}
 
               <div className="flex flex-wrap gap-2">

@@ -1,7 +1,9 @@
-import { Package } from "lucide-react";
-import { formatMoney } from "../api.js";
+import { Package, Clock } from "lucide-react";
+import { formatMoney, formatarPrevisaoDespacho } from "../api.js";
 
 export default function ProductCard({ produto, onClick }) {
+  const previsaoDespacho = formatarPrevisaoDespacho(produto.vendedorHorarioFuncionamento);
+
   return (
     <button
       onClick={onClick}
@@ -30,6 +32,11 @@ export default function ProductCard({ produto, onClick }) {
           <span className="text-base font-extrabold text-accent">{formatMoney(produto.valorDiaria)}</span>
           <span className="text-[11px] text-ink-muted font-medium">/dia</span>
         </div>
+        {previsaoDespacho && (
+          <p className="mt-1.5 flex items-center gap-1 text-[11px] text-ink-muted">
+            <Clock size={11} /> {previsaoDespacho}
+          </p>
+        )}
       </div>
     </button>
   );

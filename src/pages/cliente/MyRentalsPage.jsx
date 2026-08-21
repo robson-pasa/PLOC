@@ -1,7 +1,111 @@
 import { useEffect, useState } from "react";
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, Phone } from "lucide-react";
 import { apiJson, postJson, formatMoney } from "../../api.js";
 import RentalStatusBadge from "../../components/RentalStatusBadge.jsx";
+import WhatsAppLink from "../../components/WhatsAppLink.jsx";
+import PixQrDisplay from "../../components/PixQrDisplay.jsx";
+
+const STATUS_COM_FORNECEDOR = ["pago", "aguardando_retirada_entrega", "em_locacao", "devolucao_solicitada", "devolvido"];
+
+function BlocoDano({ locacao, onAtualizado }) {
+  const [formaPagamento, setFormaPagamento] = useState("pix");
+  const [pagando, setPagando] = useState(false);
+  const [simulando, setSimulando] = useState(false);
+  const [erro, setErro] = useState("");
+
+  if (!locacao.danoReportado) return null;
+
+  async function pagar() {
+    setErro("");
+    setPagando(true);
+    try {
+      await postJson(`/locacoes/${locacao.id}/pagar-dano`, { formaPagamento });
+      onAtualizado();
+    } catch (err) {
+      setErro(err.message);
+    } finally {
+      setPagando(false);
+    }
+  }
+
+  async function simularAprovacao() {
+    setSimulando(true);
+    try {
+      await postJson(`/locacoes/danos-pagamentos/${locacao.danoPagamento.id}/simular-aprovacao`, {});
+      onAtualizado();
+    } finally {
+      setSimulando(false);
+    }
+  }
+
+  return (
+    <div className="mt-3 border-t border-border pt-3">
+      <p className="flex items-center gap-1.5 text-sm font-semibold text-danger mb-1">
+        <CircleAlert size={15} />
+        Avaria reportada pelo fornecedor
+      </p>
+      <p className="text-sm text-ink-muted mb-1">{locacao.danoDescricao}</p>
+      <p className="text-sm font-semibold text-ink mb-2">Valor: {formatMoney(locacao.danoValor)}</p>
+      {locacao.fotosDevolucao.length > 0 && (
+        <div className="flex gap-2 mb-2">
+          {locacao.fotosDevolucao.map((f) => (
+            <img key={f.id} src={`/api/uploads/${f.path}`} alt="" className="w-16 h-16 rounded-lg object-cover border border-border" />
+          ))}
+        </div>
+      )}
+
+      {locacao.danoStatus === "reportado" && (
+        <p className="text-xs text-ink-muted bg-bg border border-border rounded-lg p-2">
+          A PLOC está analisando esse pedido de cobrança. Assim que for aprovado, você poderá pagar por aqui.
+        </p>
+      )}
+
+      {locacao.danoStatus === "aprovado_admin" && (
+        <div className="space-y-2">
+          <div className="flex gap-2">
+            <button
+              onClick={() => setFormaPagamento("pix")}
+              className={`flex-1 py-2 rounded-lg text-sm font-semibold border ${formaPagamento === "pix" ? "bg-accent text-white border-accent" : "border-border text-ink-muted"}`}
+            >
+              PIX
+            </button>
+            <button
+              onClick={() => setFormaPagamento("cartao")}
+              className={`flex-1 py-2 rounded-lg text-sm font-semibold border ${formaPagamento === "cartao" ? "bg-accent text-white border-accent" : "border-border text-ink-muted"}`}
+            >
+              Cartão de crédito
+            </button>
+          </div>
+          {erro && <p className="text-sm text-danger">{erro}</p>}
+          <button onClick={pagar} disabled={pagando} className="w-full py-2.5 rounded-lg bg-danger text-white font-semibold disabled:opacity-50">
+            {pagando ? "Processando..." : `Pagar ${formatMoney(locacao.danoValor)}`}
+          </button>
+        </div>
+      )}
+
+      {locacao.danoStatus === "cobranca_gerada" && locacao.danoPagamento && (
+        <div className="space-y-2">
+          {locacao.danoPagamento.metodo === "pix" ? (
+            <>
+              <PixQrDisplay qrCodeTexto={locacao.danoPagamento.qrCodeTexto} />
+              <button
+                onClick={simularAprovacao}
+                disabled={simulando}
+                className="w-full py-2.5 rounded-lg bg-accent text-white font-semibold disabled:opacity-50"
+              >
+                {simulando ? "Confirmando..." : "Já paguei (simular aprovação)"}
+              </button>
+            </>
+          ) : (
+            <p className="text-sm text-ink-muted">Pagamento com cartão em processamento...</p>
+          )}
+        </div>
+      )}
+
+      {locacao.danoStatus === "pago" && <p className="text-sm font-semibold text-secondary">Cobrança de avaria paga. Obrigado.</p>}
+    </div>
+  );
+}
 
 export default function MyRentalsPage() {
   const [locacoes, setLocacoes] = useState([]);
@@ -72,6 +176,15 @@ export default function MyRentalsPage() {
                 <RentalStatusBadge status={l.status} />
               </div>
 
+              {STATUS_COM_FORNECEDOR.includes(l.status) && (
+                <div className="flex items-center gap-3 text-xs text-ink-muted mb-2">
+                  <span className="inline-flex items-center gap-1">
+                    <Phone size={13} /> {l.vendedorNome}: {l.vendedorTelefone}
+                  </span>
+                  <WhatsAppLink telefone={l.vendedorTelefone} texto="Fale com o fornecedor" />
+                </div>
+              )}
+
               <div className="flex flex-wrap gap-3">
                 {l.status === "em_locacao" && (
                   <button onClick={() => solicitarDevolucao(l.id)} className="text-sm font-semibold text-accent-dark underline">
@@ -137,6 +250,8 @@ export default function MyRentalsPage() {
                   </div>
                 </div>
               )}
+
+              <BlocoDano locacao={l} onAtualizado={recarregar} />
             </div>
           ))}
         </div>
