@@ -1,14 +1,23 @@
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
+const NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse";
+
+function extrairBairroCidade(address) {
+  if (!address) return null;
+  const bairro = address.suburb || address.neighbourhood || address.city_district || address.quarter;
+  const cidade = address.city || address.town || address.village;
+  if (bairro && cidade) return `${bairro}, ${cidade}`;
+  return bairro || cidade || null;
+}
 
 export async function geocodificarEndereco(endereco) {
-  const url = `${NOMINATIM_URL}?format=json&limit=1&q=${encodeURIComponent(endereco)}`;
+  const url = `${NOMINATIM_URL}?format=json&limit=1&addressdetails=1&q=${encodeURIComponent(endereco)}`;
   const res = await fetch(url, {
     headers: { "User-Agent": "PLOC-App/1.0 (contato via app)" },
   });
   if (!res.ok) throw new Error("Falha ao consultar geocodificação.");
   const data = await res.json();
   if (!data.length) return null;
-  return { lat: Number(data[0].lat), lng: Number(data[0].lon) };
+  return { lat: Number(data[0].lat), lng: Number(data[0].lon), bairro: extrairBairroCidade(data[0].address) };
 }
 
 export async function buscarEnderecos(query, limit = 5) {
@@ -22,7 +31,18 @@ export async function buscarEnderecos(query, limit = 5) {
     label: item.display_name,
     lat: Number(item.lat),
     lng: Number(item.lon),
+    bairro: extrairBairroCidade(item.address),
   }));
+}
+
+export async function geocodificarReverso(lat, lng) {
+  const url = `${NOMINATIM_REVERSE_URL}?format=json&lat=${lat}&lon=${lng}&addressdetails=1`;
+  const res = await fetch(url, {
+    headers: { "User-Agent": "PLOC-App/1.0 (contato via app)" },
+  });
+  if (!res.ok) throw new Error("Falha ao consultar localização.");
+  const data = await res.json();
+  return { label: extrairBairroCidade(data.address) || data.display_name || "Localização atual" };
 }
 
 export function haversineKm(lat1, lng1, lat2, lng2) {

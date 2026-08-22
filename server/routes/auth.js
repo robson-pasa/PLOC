@@ -44,6 +44,7 @@ router.post("/vendedor/cadastro", async (req, res) => {
     enderecoRetirada,
     enderecoRetiradaLat,
     enderecoRetiradaLng,
+    enderecoRetiradaBairro,
     raioEntregaKm,
     chavePix,
     contratoPlataformaAceito,
@@ -60,13 +61,17 @@ router.post("/vendedor/cadastro", async (req, res) => {
 
   let lat = null;
   let lng = null;
+  let bairro = enderecoRetiradaBairro || null;
   if (enderecoRetiradaLat != null && enderecoRetiradaLng != null) {
     lat = Number(enderecoRetiradaLat);
     lng = Number(enderecoRetiradaLng);
   } else {
     try {
       const geo = await geocodificarEndereco(enderecoRetirada);
-      if (geo) ({ lat, lng } = geo);
+      if (geo) {
+        ({ lat, lng } = geo);
+        bairro = bairro || geo.bairro;
+      }
     } catch {
       /* geocodificação é best-effort no cadastro; pode ser refeita depois */
     }
@@ -89,9 +94,9 @@ router.post("/vendedor/cadastro", async (req, res) => {
   const { rows } = await pool.query(
     `INSERT INTO vendedores (
        nome_fantasia, cpf_cnpj, email, senha_hash, telefone, endereco_retirada, endereco_lat, endereco_lng,
-       raio_entrega_km, chave_pix, contrato_plataforma_texto_snapshot, contrato_plataforma_aceito_em,
+       endereco_bairro, raio_entrega_km, chave_pix, contrato_plataforma_texto_snapshot, contrato_plataforma_aceito_em,
        status, created_at, updated_at
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pendente',$13,$13) RETURNING id`,
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pendente',$14,$14) RETURNING id`,
     [
       nomeFantasia,
       cpfCnpj,
@@ -101,6 +106,7 @@ router.post("/vendedor/cadastro", async (req, res) => {
       enderecoRetirada,
       lat,
       lng,
+      bairro,
       raioEntregaKm || null,
       chavePix || null,
       contratoPlataformaTexto,

@@ -3,7 +3,7 @@ import multer from "multer";
 import { pool } from "../db.js";
 import { requireVendedor, requireAdmin } from "../auth.js";
 import { salvarArquivo, excluirArquivo, lerComoDataUrl } from "../storage/index.js";
-import { geocodificarEndereco } from "../frete.js";
+import { geocodificarEndereco, distanciaExcedeRaio } from "../frete.js";
 import { gerarDescricao, gerarContrato } from "../providers/ia.js";
 
 const uploadFotos = multer({
@@ -29,12 +29,31 @@ const router = Router();
 const PUBLIC_LIST_SQL = `
   SELECT p.id, p.titulo, p.valor_diaria, p.categoria_id, c.nome AS categoria_nome,
          p.vendedor_id, v.nome_fantasia AS vendedor_nome, v.horario_funcionamento AS vendedor_horario_funcionamento,
+         p.aceita_entrega, COALESCE(p.endereco_lat, v.endereco_lat) AS origem_lat,
+         COALESCE(p.endereco_lng, v.endereco_lng) AS origem_lng,
+         p.raio_entrega_km_override, v.raio_entrega_km AS vendedor_raio_entrega_km,
          (SELECT arquivo_path FROM produto_fotos WHERE produto_id = p.id ORDER BY capa DESC, ordem LIMIT 1) AS capa_path
   FROM produtos p
   JOIN vendedores v ON v.id = p.vendedor_id AND v.status = 'aprovado'
   JOIN categorias c ON c.id = p.categoria_id
   WHERE p.status = 'publicado'
 `;
+
+// Mantém a linha se ela não tiver entrega (retirada no local sempre aparece) ou se a entrega alcançar o destino.
+function dentroDoRaioOuSemEntrega(row, lat, lng) {
+  if (lat == null || lng == null) return true;
+  if (!row.aceita_entrega) return true;
+  const raioMaximoKm = row.raio_entrega_km_override ?? row.vendedor_raio_entrega_km;
+  return (
+    distanciaExcedeRaio({
+      origemLat: row.origem_lat,
+      origemLng: row.origem_lng,
+      destinoLat: lat,
+      destinoLng: lng,
+      raioMaximoKm,
+    }) === null
+  );
+}
 
 function normalizarBusca(texto) {
   return Array.from(texto.normalize("NFD"))
@@ -63,6 +82,8 @@ function rowToListItem(r) {
 // ---------- Público ----------
 
 router.get("/destaques", async (req, res) => {
+  const lat = req.query.lat != null ? Number(req.query.lat) : null;
+  const lng = req.query.lng != null ? Number(req.query.lng) : null;
   const seteDiasAtras = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const { rows } = await pool.query(
     `WITH mais_alugados AS (
@@ -76,19 +97,24 @@ router.get("/destaques", async (req, res) => {
      ${PUBLIC_LIST_SQL} AND p.id IN (SELECT produto_id FROM mais_alugados)`,
     [seteDiasAtras]
   );
-  if (rows.length > 0) return res.json(rows.map(rowToListItem));
+  const filtradas = rows.filter((r) => dentroDoRaioOuSemEntrega(r, lat, lng));
+  if (filtradas.length > 0) return res.json(filtradas.map(rowToListItem));
 
   const { rows: recentes } = await pool.query(`${PUBLIC_LIST_SQL} ORDER BY p.created_at DESC LIMIT 8`);
-  res.json(recentes.map(rowToListItem));
+  res.json(recentes.filter((r) => dentroDoRaioOuSemEntrega(r, lat, lng)).map(rowToListItem));
 });
 
 router.get("/aleatorios", async (req, res) => {
+  const lat = req.query.lat != null ? Number(req.query.lat) : null;
+  const lng = req.query.lng != null ? Number(req.query.lng) : null;
   const { rows } = await pool.query(`${PUBLIC_LIST_SQL} ORDER BY RANDOM() LIMIT 4`);
-  res.json(rows.map(rowToListItem));
+  res.json(rows.filter((r) => dentroDoRaioOuSemEntrega(r, lat, lng)).map(rowToListItem));
 });
 
 router.get("/", async (req, res) => {
   const { categoria, vendedor, busca } = req.query;
+  const lat = req.query.lat != null ? Number(req.query.lat) : null;
+  const lng = req.query.lng != null ? Number(req.query.lng) : null;
   const conditions = [];
   const params = [];
   if (categoria) {
@@ -101,7 +127,7 @@ router.get("/", async (req, res) => {
   }
   const extra = conditions.length ? ` AND ${conditions.join(" AND ")}` : "";
   const { rows } = await pool.query(`${PUBLIC_LIST_SQL}${extra} ORDER BY p.titulo`, params);
-  const itens = rows.map(rowToListItem);
+  const itens = rows.filter((r) => dentroDoRaioOuSemEntrega(r, lat, lng)).map(rowToListItem);
   if (!busca) return res.json(itens);
   const termo = normalizarBusca(busca);
   res.json(itens.filter((p) => normalizarBusca(p.titulo).includes(termo)));
@@ -112,6 +138,7 @@ router.get("/:id", async (req, res) => {
     `SELECT p.*, c.nome AS categoria_nome, v.nome_fantasia AS vendedor_nome,
             v.cpf_cnpj AS vendedor_cpf_cnpj, v.telefone AS vendedor_telefone,
             v.endereco_retirada AS vendedor_endereco, v.endereco_lat AS vendedor_lat, v.endereco_lng AS vendedor_lng,
+            v.endereco_bairro AS vendedor_bairro,
             v.raio_entrega_km AS vendedor_raio_entrega_km, v.horario_funcionamento AS vendedor_horario_funcionamento
      FROM produtos p
      JOIN vendedores v ON v.id = p.vendedor_id AND v.status = 'aprovado'
@@ -131,6 +158,7 @@ router.get("/:id", async (req, res) => {
   const lat = p.endereco_lat ?? p.vendedor_lat;
   const lng = p.endereco_lng ?? p.vendedor_lng;
   const raioEntregaKm = p.raio_entrega_km_override ?? p.vendedor_raio_entrega_km;
+  const vendedorBairro = p.endereco_bairro_override || p.vendedor_bairro;
 
   res.json({
     id: p.id,
@@ -151,6 +179,7 @@ router.get("/:id", async (req, res) => {
     vendedorCpfCnpj: p.vendedor_cpf_cnpj,
     vendedorTelefone: p.vendedor_telefone,
     vendedorHorarioFuncionamento: p.vendedor_horario_funcionamento,
+    vendedorBairro,
     enderecoRetirada,
     enderecoLat: lat,
     enderecoLng: lng,
@@ -208,6 +237,7 @@ router.get("/vendedor/:id/editar", requireVendedor, async (req, res) => {
     enderecoRetiradaOverride: p.endereco_retirada_override || "",
     enderecoLat: p.endereco_lat,
     enderecoLng: p.endereco_lng,
+    enderecoBairroOverride: p.endereco_bairro_override || "",
     raioEntregaKmOverride: p.raio_entrega_km_override != null ? Number(p.raio_entrega_km_override) : null,
     contratoTexto: p.contrato_texto || "",
     status: p.status,
@@ -290,11 +320,13 @@ router.patch("/:id", requireVendedor, async (req, res) => {
     sets.push(`endereco_retirada_override = $${params.length}`);
     if (body.enderecoRetiradaOverride) {
       let geo = null;
+      let bairro = body.enderecoRetiradaOverrideBairro || null;
       if (body.enderecoRetiradaOverrideLat != null && body.enderecoRetiradaOverrideLng != null) {
         geo = { lat: Number(body.enderecoRetiradaOverrideLat), lng: Number(body.enderecoRetiradaOverrideLng) };
       } else {
         try {
           geo = await geocodificarEndereco(body.enderecoRetiradaOverride);
+          bairro = bairro || geo?.bairro;
         } catch {
           /* best-effort */
         }
@@ -305,6 +337,11 @@ router.patch("/:id", requireVendedor, async (req, res) => {
         params.push(geo.lng);
         sets.push(`endereco_lng = $${params.length}`);
       }
+      params.push(bairro);
+      sets.push(`endereco_bairro_override = $${params.length}`);
+    } else {
+      params.push(null);
+      sets.push(`endereco_bairro_override = $${params.length}`);
     }
   }
   if (!sets.length) return res.status(400).json({ error: "Nenhum campo para atualizar." });

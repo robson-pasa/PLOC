@@ -76,7 +76,11 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
         enderecoRetiradaOverride: p.enderecoRetiradaOverride,
         contratoTexto: p.contratoTexto,
       });
-      setEndereco(p.enderecoRetiradaOverride ? { endereco: p.enderecoRetiradaOverride, lat: p.enderecoLat, lng: p.enderecoLng } : null);
+      setEndereco(
+        p.enderecoRetiradaOverride
+          ? { endereco: p.enderecoRetiradaOverride, lat: p.enderecoLat, lng: p.enderecoLng, bairro: p.enderecoBairroOverride }
+          : null
+      );
       setRaioEntregaKmOverride(p.raioEntregaKmOverride);
       setFotos(p.fotos);
       setVideoPath(p.videoPath);
@@ -120,6 +124,7 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
           enderecoRetiradaOverride: endereco?.endereco || "",
           enderecoRetiradaOverrideLat: endereco?.lat,
           enderecoRetiradaOverrideLng: endereco?.lng,
+          enderecoRetiradaOverrideBairro: endereco?.bairro,
           raioEntregaKmOverride,
         }),
         headers: { "Content-Type": "application/json" },

@@ -1,5 +1,6 @@
 const TOKEN_KEY = "ploc_token";
 const CART_KEY = "ploc_carrinho";
+const LOCALIZACAO_KEY = "ploc_localizacao";
 
 export function getToken() {
   return localStorage.getItem(TOKEN_KEY);
@@ -160,6 +161,22 @@ TERMOS E CONDIÇÕES:
 4. A PLOC não é proprietária, locadora, fabricante nem detentora do produto locado, e não possui qualquer responsabilidade sobre o produto, seu estado ou os termos do contrato de locação firmado entre o FORNECEDOR e o cliente.
 5. Eventuais disputas sobre avarias, danos ou cobranças relacionadas ao produto são de responsabilidade do FORNECEDOR perante o cliente, cabendo à PLOC apenas viabilizar a comunicação e o processamento do pagamento entre as partes.
 6. Este contrato é aceito eletronicamente no momento do cadastro do FORNECEDOR na plataforma.`;
+}
+
+// ---------- Localização do cliente (client-side, pra filtrar a vitrine por raio de entrega) ----------
+
+export function getLocalizacao() {
+  try {
+    return JSON.parse(localStorage.getItem(LOCALIZACAO_KEY)) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function setLocalizacao(localizacao) {
+  if (localizacao) localStorage.setItem(LOCALIZACAO_KEY, JSON.stringify(localizacao));
+  else localStorage.removeItem(LOCALIZACAO_KEY);
+  return localizacao;
 }
 
 // ---------- Carrinho (client-side, um vendedor por vez) ----------

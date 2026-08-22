@@ -41,6 +41,8 @@ export async function initDb() {
   // Contrato de plataforma (PLOC <-> fornecedor) aceito no cadastro — snapshot, nunca recalculado depois.
   await pool.query(`ALTER TABLE vendedores ADD COLUMN IF NOT EXISTS contrato_plataforma_texto_snapshot TEXT;`);
   await pool.query(`ALTER TABLE vendedores ADD COLUMN IF NOT EXISTS contrato_plataforma_aceito_em BIGINT;`);
+  // Bairro/cidade estruturados (vindos do Nominatim) — usados na vitrine em vez do endereço completo, por privacidade.
+  await pool.query(`ALTER TABLE vendedores ADD COLUMN IF NOT EXISTS endereco_bairro TEXT;`);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS categorias (
@@ -88,6 +90,7 @@ export async function initDb() {
   await pool.query(`ALTER TABLE produtos ALTER COLUMN quantidade_total DROP NOT NULL;`);
   await pool.query(`ALTER TABLE produtos ALTER COLUMN valor_diaria DROP NOT NULL;`);
   await pool.query(`ALTER TABLE produtos ADD COLUMN IF NOT EXISTS raio_entrega_km_override NUMERIC(6,1);`);
+  await pool.query(`ALTER TABLE produtos ADD COLUMN IF NOT EXISTS endereco_bairro_override TEXT;`);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS produto_fotos (

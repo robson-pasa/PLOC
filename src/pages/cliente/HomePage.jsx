@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Search, TrendingUp, Sparkles, Zap, Wrench, Sofa, Tv, Baby, ShoppingBag, Home as HomeIcon, Cog } from "lucide-react";
-import { apiJson } from "../../api.js";
+import { apiJson, getLocalizacao, setLocalizacao } from "../../api.js";
 import ProductCard from "../../components/ProductCard.jsx";
 import BottomNav from "../../components/BottomNav.jsx";
+import LocationPicker from "../../components/LocationPicker.jsx";
 
 const ICONES_CATEGORIA = {
   Eletrônicos: Tv,
@@ -20,12 +21,19 @@ export default function HomePage({ setPage, onOpenProduto, onOpenCategoria, onBu
   const [aleatorios, setAleatorios] = useState([]);
   const [categorias, setCategorias] = useState([]);
   const [busca, setBusca] = useState("");
+  const [localizacao, setLocalizacaoState] = useState(getLocalizacao);
+
+  function aplicarLocalizacao(loc) {
+    setLocalizacao(loc);
+    setLocalizacaoState(loc);
+  }
 
   useEffect(() => {
-    apiJson("/produtos/destaques").then(setDestaques).catch(() => {});
-    apiJson("/produtos/aleatorios").then(setAleatorios).catch(() => {});
+    const qs = localizacao ? `?lat=${localizacao.lat}&lng=${localizacao.lng}` : "";
+    apiJson(`/produtos/destaques${qs}`).then(setDestaques).catch(() => {});
+    apiJson(`/produtos/aleatorios${qs}`).then(setAleatorios).catch(() => {});
     apiJson("/categorias").then(setCategorias).catch(() => {});
-  }, []);
+  }, [localizacao]);
 
   function handleBuscar(e) {
     e.preventDefault();
@@ -63,6 +71,7 @@ export default function HomePage({ setPage, onOpenProduto, onOpenCategoria, onBu
             </button>
           </form>
           <div className="flex flex-wrap justify-center gap-3">
+            <LocationPicker value={localizacao} onChange={aplicarLocalizacao} />
             <button
               onClick={() => setPage("vendedorCadastro")}
               className="inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 ring-1 ring-white/30 text-white font-bold px-7 py-3.5 rounded-full transition"

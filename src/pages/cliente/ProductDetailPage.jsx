@@ -124,7 +124,8 @@ export default function ProductDetailPage({ produtoId, onBack, onCarrinhoAtualiz
             <Box size={16} /> {produto.volumeM3} m³
           </p>
           <p className="flex items-center gap-1.5 col-span-2">
-            <MapPin size={16} /> {produto.vendedorNome} — {produto.enderecoRetirada}
+            <MapPin size={16} /> {produto.vendedorNome}
+            {produto.vendedorBairro && ` — ${produto.vendedorBairro}`}
           </p>
           <p className="flex items-center gap-1.5 col-span-2">
             <Truck size={16} />

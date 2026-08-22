@@ -20,7 +20,7 @@ export default function AddressAutocomplete({ value, onSelect, label = "Endereç
   const [texto, setTexto] = useState(value?.lat ? partesIniciais.rua : value?.endereco || "");
   const [numero, setNumero] = useState(partesIniciais.numero);
   const [ruaSelecionada, setRuaSelecionada] = useState(
-    value?.lat ? { label: partesIniciais.rua, lat: value.lat, lng: value.lng } : null
+    value?.lat ? { label: partesIniciais.rua, lat: value.lat, lng: value.lng, bairro: value.bairro } : null
   );
   const [sugestoes, setSugestoes] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -31,7 +31,7 @@ export default function AddressAutocomplete({ value, onSelect, label = "Endereç
     const partes = separarNumero(value?.endereco);
     setTexto(value?.lat ? partes.rua : value?.endereco || "");
     setNumero(partes.numero);
-    setRuaSelecionada(value?.lat ? { label: partes.rua, lat: value.lat, lng: value.lng } : null);
+    setRuaSelecionada(value?.lat ? { label: partes.rua, lat: value.lat, lng: value.lng, bairro: value.bairro } : null);
   }, [value?.endereco, value?.lat, value?.lng]);
 
   function mudarTexto(novoTexto) {
@@ -66,7 +66,7 @@ export default function AddressAutocomplete({ value, onSelect, label = "Endereç
     setAberto(false);
     setRuaSelecionada(sugestao);
     setNumero("");
-    onSelect({ endereco: sugestao.label, lat: sugestao.lat, lng: sugestao.lng });
+    onSelect({ endereco: sugestao.label, lat: sugestao.lat, lng: sugestao.lng, bairro: sugestao.bairro });
   }
 
   function mudarNumero(novoNumero) {
@@ -76,6 +76,7 @@ export default function AddressAutocomplete({ value, onSelect, label = "Endereç
       endereco: montarEndereco(ruaSelecionada.label, novoNumero),
       lat: ruaSelecionada.lat,
       lng: ruaSelecionada.lng,
+      bairro: ruaSelecionada.bairro,
     });
   }
 

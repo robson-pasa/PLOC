@@ -62,6 +62,7 @@ export default function VendorSignupPage({ setPage }) {
         enderecoRetirada: endereco.endereco,
         enderecoRetiradaLat: endereco.lat,
         enderecoRetiradaLng: endereco.lng,
+        enderecoRetiradaBairro: endereco.bairro,
         raioEntregaKm,
         contratoPlataformaAceito: true,
       });

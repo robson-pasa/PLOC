@@ -20,7 +20,7 @@ export default function VendorProfilePage({ vendedorId }) {
     apiJson("/vendedores/me")
       .then((v) => {
         setForm({ nomeFantasia: v.nomeFantasia, telefone: v.telefone, chavePix: v.chavePix || "" });
-        setEndereco({ endereco: v.enderecoRetirada, lat: v.enderecoLat, lng: v.enderecoLng });
+        setEndereco({ endereco: v.enderecoRetirada, lat: v.enderecoLat, lng: v.enderecoLng, bairro: v.enderecoBairro });
         setRaioEntregaKm(v.raioEntregaKm);
         setHorarioFuncionamento(v.horarioFuncionamento || horarioFuncionamentoPadrao());
       })
@@ -57,6 +57,7 @@ export default function VendorProfilePage({ vendedorId }) {
           enderecoRetirada: endereco.endereco,
           enderecoRetiradaLat: endereco.lat,
           enderecoRetiradaLng: endereco.lng,
+          enderecoRetiradaBairro: endereco.bairro,
           raioEntregaKm,
           horarioFuncionamento,
         }),

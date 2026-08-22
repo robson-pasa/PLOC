@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { pool } from "../db.js";
-import { calcularFrete, geocodificarEndereco, buscarEnderecos, distanciaExcedeRaio } from "../frete.js";
+import { calcularFrete, geocodificarEndereco, buscarEnderecos, geocodificarReverso, distanciaExcedeRaio } from "../frete.js";
 
 const router = Router();
 
@@ -14,6 +14,20 @@ router.get("/buscar-endereco", async (req, res) => {
     res.json(resultados);
   } catch (err) {
     res.status(502).json({ error: err.message || "Falha ao buscar endereços." });
+  }
+});
+
+router.get("/reverso", async (req, res) => {
+  const lat = Number(req.query.lat);
+  const lng = Number(req.query.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return res.status(400).json({ error: "Informe lat e lng válidos." });
+  }
+  try {
+    const resultado = await geocodificarReverso(lat, lng);
+    res.json(resultado);
+  } catch (err) {
+    res.status(502).json({ error: err.message || "Falha ao localizar." });
   }
 });
 

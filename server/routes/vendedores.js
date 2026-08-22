@@ -39,7 +39,7 @@ router.get("/admin", requireAdmin, async (req, res) => {
 
 router.get("/me", requireVendedor, async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT id, nome_fantasia, cpf_cnpj, email, telefone, endereco_retirada, endereco_lat, endereco_lng, raio_entrega_km, chave_pix, horario_funcionamento, status
+    `SELECT id, nome_fantasia, cpf_cnpj, email, telefone, endereco_retirada, endereco_lat, endereco_lng, endereco_bairro, raio_entrega_km, chave_pix, horario_funcionamento, status
      FROM vendedores WHERE id = $1`,
     [req.user.id]
   );
@@ -54,6 +54,7 @@ router.get("/me", requireVendedor, async (req, res) => {
     enderecoRetirada: v.endereco_retirada,
     enderecoLat: v.endereco_lat,
     enderecoLng: v.endereco_lng,
+    enderecoBairro: v.endereco_bairro,
     raioEntregaKm: v.raio_entrega_km ? Number(v.raio_entrega_km) : null,
     chavePix: v.chave_pix,
     horarioFuncionamento: v.horario_funcionamento,
@@ -94,6 +95,7 @@ router.patch("/:id", requireVendedorDonoOuAdmin, async (req, res) => {
     enderecoRetirada,
     enderecoRetiradaLat,
     enderecoRetiradaLng,
+    enderecoRetiradaBairro,
     raioEntregaKm,
     chavePix,
     horarioFuncionamento,
@@ -128,11 +130,13 @@ router.patch("/:id", requireVendedorDonoOuAdmin, async (req, res) => {
     params.push(enderecoRetirada);
     sets.push(`endereco_retirada = $${params.length}`);
     let geo = null;
+    let bairro = enderecoRetiradaBairro || null;
     if (enderecoRetiradaLat != null && enderecoRetiradaLng != null) {
       geo = { lat: Number(enderecoRetiradaLat), lng: Number(enderecoRetiradaLng) };
     } else {
       try {
         geo = await geocodificarEndereco(enderecoRetirada);
+        bairro = bairro || geo?.bairro;
       } catch {
         /* geocodificação best-effort */
       }
@@ -143,6 +147,8 @@ router.patch("/:id", requireVendedorDonoOuAdmin, async (req, res) => {
       params.push(geo.lng);
       sets.push(`endereco_lng = $${params.length}`);
     }
+    params.push(bairro);
+    sets.push(`endereco_bairro = $${params.length}`);
   }
 
   if (!sets.length) return res.status(400).json({ error: "Nenhum campo para atualizar." });

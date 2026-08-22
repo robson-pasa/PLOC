@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Search } from "lucide-react";
-import { apiJson } from "../../api.js";
+import { apiJson, getLocalizacao } from "../../api.js";
 import ProductCard from "../../components/ProductCard.jsx";
 import CategoryChip from "../../components/CategoryChip.jsx";
 
@@ -28,6 +28,11 @@ export default function CatalogPage({ onOpenProduto, categoriaInicial, buscaInic
     const params = new URLSearchParams();
     if (categoriaId) params.set("categoria", categoriaId);
     if (busca) params.set("busca", busca);
+    const localizacao = getLocalizacao();
+    if (localizacao) {
+      params.set("lat", localizacao.lat);
+      params.set("lng", localizacao.lng);
+    }
     const qs = params.toString();
     apiJson(`/produtos${qs ? `?${qs}` : ""}`)
       .then(setProdutos)
