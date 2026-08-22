@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
 import { Search, TrendingUp, Sparkles, Zap, Wrench, Sofa, Tv, Baby, ShoppingBag, Home as HomeIcon, Cog } from "lucide-react";
-import { apiJson, getLocalizacao, setLocalizacao } from "../../api.js";
+import { apiJson } from "../../api.js";
 import ProductCard from "../../components/ProductCard.jsx";
 import BottomNav from "../../components/BottomNav.jsx";
-import LocationPicker from "../../components/LocationPicker.jsx";
 
 const ICONES_CATEGORIA = {
   Eletrônicos: Tv,
@@ -16,17 +15,11 @@ const ICONES_CATEGORIA = {
   Casa: HomeIcon,
 };
 
-export default function HomePage({ setPage, onOpenProduto, onOpenCategoria, onBuscar, isAuthed, carrinhoQtd }) {
+export default function HomePage({ setPage, onOpenProduto, onOpenCategoria, onBuscar, isAuthed, carrinhoQtd, localizacao }) {
   const [destaques, setDestaques] = useState([]);
   const [aleatorios, setAleatorios] = useState([]);
   const [categorias, setCategorias] = useState([]);
   const [busca, setBusca] = useState("");
-  const [localizacao, setLocalizacaoState] = useState(getLocalizacao);
-
-  function aplicarLocalizacao(loc) {
-    setLocalizacao(loc);
-    setLocalizacaoState(loc);
-  }
 
   useEffect(() => {
     const qs = localizacao ? `?lat=${localizacao.lat}&lng=${localizacao.lng}` : "";
@@ -71,7 +64,6 @@ export default function HomePage({ setPage, onOpenProduto, onOpenCategoria, onBu
             </button>
           </form>
           <div className="flex flex-wrap justify-center gap-3">
-            <LocationPicker value={localizacao} onChange={aplicarLocalizacao} />
             <button
               onClick={() => setPage("vendedorCadastro")}
               className="inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 ring-1 ring-white/30 text-white font-bold px-7 py-3.5 rounded-full transition"

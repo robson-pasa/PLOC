@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { Search } from "lucide-react";
-import { apiJson, getLocalizacao } from "../../api.js";
+import { apiJson } from "../../api.js";
 import ProductCard from "../../components/ProductCard.jsx";
 import CategoryChip from "../../components/CategoryChip.jsx";
 
-export default function CatalogPage({ onOpenProduto, categoriaInicial, buscaInicial }) {
+export default function CatalogPage({ onOpenProduto, categoriaInicial, buscaInicial, localizacao }) {
   const [categorias, setCategorias] = useState([]);
   const [categoriaId, setCategoriaId] = useState(categoriaInicial || null);
   const [busca, setBusca] = useState(buscaInicial || "");
@@ -28,7 +28,6 @@ export default function CatalogPage({ onOpenProduto, categoriaInicial, buscaInic
     const params = new URLSearchParams();
     if (categoriaId) params.set("categoria", categoriaId);
     if (busca) params.set("busca", busca);
-    const localizacao = getLocalizacao();
     if (localizacao) {
       params.set("lat", localizacao.lat);
       params.set("lng", localizacao.lng);
@@ -38,7 +37,7 @@ export default function CatalogPage({ onOpenProduto, categoriaInicial, buscaInic
       .then(setProdutos)
       .catch(() => setProdutos([]))
       .finally(() => setLoading(false));
-  }, [categoriaId, busca]);
+  }, [categoriaId, busca, localizacao]);
 
   return (
     <div className="max-w-6xl mx-auto px-4 py-8 pb-24 sm:pb-8">

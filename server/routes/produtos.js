@@ -3,7 +3,7 @@ import multer from "multer";
 import { pool } from "../db.js";
 import { requireVendedor, requireAdmin } from "../auth.js";
 import { salvarArquivo, excluirArquivo, lerComoDataUrl } from "../storage/index.js";
-import { geocodificarEndereco, distanciaExcedeRaio } from "../frete.js";
+import { geocodificarEndereco, geocodificarReverso, distanciaExcedeRaio } from "../frete.js";
 import { gerarDescricao, gerarContrato } from "../providers/ia.js";
 
 const uploadFotos = multer({
@@ -158,7 +158,23 @@ router.get("/:id", async (req, res) => {
   const lat = p.endereco_lat ?? p.vendedor_lat;
   const lng = p.endereco_lng ?? p.vendedor_lng;
   const raioEntregaKm = p.raio_entrega_km_override ?? p.vendedor_raio_entrega_km;
-  const vendedorBairro = p.endereco_bairro_override || p.vendedor_bairro;
+  let vendedorBairro = p.endereco_bairro_override || p.vendedor_bairro;
+
+  // Fornecedores cadastrados antes do campo de bairro existir não têm esse dado salvo —
+  // completa uma vez via geocodificação reversa e persiste, pra não precisar refazer depois.
+  if (!vendedorBairro && lat != null && lng != null) {
+    try {
+      const reverso = await geocodificarReverso(lat, lng);
+      vendedorBairro = reverso.label;
+      if (p.endereco_retirada_override) {
+        await pool.query(`UPDATE produtos SET endereco_bairro_override = $2 WHERE id = $1`, [p.id, vendedorBairro]);
+      } else {
+        await pool.query(`UPDATE vendedores SET endereco_bairro = $2 WHERE id = $1`, [p.vendedor_id, vendedorBairro]);
+      }
+    } catch {
+      /* best-effort — sem bairro salvo, só não completa dessa vez */
+    }
+  }
 
   res.json({
     id: p.id,

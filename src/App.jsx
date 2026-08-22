@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getToken, setToken, decodeToken, getCarrinho } from "./api.js";
+import { getToken, setToken, decodeToken, getCarrinho, getLocalizacao, setLocalizacao } from "./api.js";
 import Header from "./components/Header.jsx";
 
 import HomePage from "./pages/cliente/HomePage.jsx";
@@ -39,9 +39,15 @@ export default function App() {
   const [buscaFiltro, setBuscaFiltro] = useState(null);
   const [selectedProdutoEditId, setSelectedProdutoEditId] = useState(null);
   const [checkoutResultado, setCheckoutResultado] = useState(null);
+  const [localizacao, setLocalizacaoState] = useState(getLocalizacao);
 
   function atualizarCarrinho() {
     setCarrinho(getCarrinho());
+  }
+
+  function aplicarLocalizacao(loc) {
+    setLocalizacao(loc);
+    setLocalizacaoState(loc);
   }
 
   // Navegação empurra estado pro histórico do navegador — sem isso, o gesto/botão nativo de
@@ -111,7 +117,14 @@ export default function App() {
   let content;
 
   if (page === "catalogo") {
-    content = <CatalogPage onOpenProduto={abrirProduto} categoriaInicial={categoriaFiltro} buscaInicial={buscaFiltro} />;
+    content = (
+      <CatalogPage
+        onOpenProduto={abrirProduto}
+        categoriaInicial={categoriaFiltro}
+        buscaInicial={buscaFiltro}
+        localizacao={localizacao}
+      />
+    );
   } else if (page === "produto") {
     content = (
       <ProductDetailPage
@@ -156,6 +169,7 @@ export default function App() {
         onBuscar={abrirBusca}
         isAuthed={!!auth.role}
         carrinhoQtd={carrinhoQtd}
+        localizacao={localizacao}
       />
     );
   } else if (page === "minhasLocacoes") {
@@ -200,13 +214,23 @@ export default function App() {
         onBuscar={abrirBusca}
         isAuthed={!!auth.role}
         carrinhoQtd={carrinhoQtd}
+        localizacao={localizacao}
       />
     );
   }
 
   return (
     <div className="min-h-screen bg-bg text-ink">
-      <Header page={page} setPage={navegar} role={auth.role} isAuthed={!!auth.role} onLogout={handleLogout} carrinhoQtd={carrinhoQtd} />
+      <Header
+        page={page}
+        setPage={navegar}
+        role={auth.role}
+        isAuthed={!!auth.role}
+        onLogout={handleLogout}
+        carrinhoQtd={carrinhoQtd}
+        localizacao={localizacao}
+        onLocalizacaoChange={aplicarLocalizacao}
+      />
       {content}
     </div>
   );

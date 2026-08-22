@@ -1,6 +1,7 @@
 import { ShoppingCart, User, LogOut } from "lucide-react";
+import LocationPicker from "./LocationPicker.jsx";
 
-export default function Header({ page, setPage, role, isAuthed, onLogout, carrinhoQtd }) {
+export default function Header({ page, setPage, role, isAuthed, onLogout, carrinhoQtd, localizacao, onLocalizacaoChange }) {
   return (
     <header className="sticky top-0 z-40 bg-gradient-to-r from-brand to-brand-dark shadow-pop">
       <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-4">
@@ -31,6 +32,7 @@ export default function Header({ page, setPage, role, isAuthed, onLogout, carrin
         </nav>
 
         <div className="flex items-center gap-1">
+          <LocationPicker value={localizacao} onChange={onLocalizacaoChange} />
           <button
             onClick={() => setPage("carrinho")}
             title="Carrinho"
