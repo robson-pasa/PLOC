@@ -1,12 +1,39 @@
-import { useState } from "react";
-import { CheckCircle2 } from "lucide-react";
-import { postJson, formatMoney, limparCarrinho } from "../../api.js";
+import { useEffect, useRef, useState } from "react";
+import { CheckCircle2, Loader2 } from "lucide-react";
+import { apiJson, postJson, formatMoney, limparCarrinho } from "../../api.js";
 import PixQrDisplay from "../../components/PixQrDisplay.jsx";
+
+const INTERVALO_POLLING_MS = 3000;
 
 export default function PaymentPage({ resultado, onConcluido }) {
   const [status, setStatus] = useState(resultado.status);
+  const [provider, setProvider] = useState(null);
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState("");
+  const intervaloRef = useRef(null);
+
+  useEffect(() => {
+    apiJson("/admin-config/publicas")
+      .then((c) => setProvider(c.paymentProvider))
+      .catch(() => setProvider("simulado"));
+  }, []);
+
+  async function verificarAgora() {
+    setErro("");
+    try {
+      const r = await apiJson(`/checkout/pagamentos/${resultado.pagamentoId}/status`);
+      setStatus(r.status);
+    } catch (err) {
+      setErro(err.message);
+    }
+  }
+
+  useEffect(() => {
+    if (provider !== "mercadopago" || status === "aprovado" || status === "pago") return;
+    intervaloRef.current = setInterval(verificarAgora, INTERVALO_POLLING_MS);
+    return () => clearInterval(intervaloRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [provider, status]);
 
   async function simularAprovacao() {
     setLoading(true);
@@ -42,6 +69,18 @@ export default function PaymentPage({ resultado, onConcluido }) {
     );
   }
 
+  if (status === "recusado") {
+    return (
+      <div className="max-w-md mx-auto px-4 py-16 text-center">
+        <h1 className="text-2xl font-bold text-ink mb-2">Pagamento recusado</h1>
+        <p className="text-ink-muted mb-6">Não foi possível aprovar o pagamento do pedido #{resultado.pedidoId}. Tente novamente.</p>
+        <button onClick={onConcluido} className="bg-accent text-white font-bold px-6 py-3 rounded-full">
+          Voltar
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-md mx-auto px-4 py-10">
       <h1 className="text-xl font-bold text-ink mb-1">Pedido #{resultado.pedidoId}</h1>
@@ -51,16 +90,33 @@ export default function PaymentPage({ resultado, onConcluido }) {
 
       {erro && <p className="text-sm text-danger mt-3">{erro}</p>}
 
-      <button
-        onClick={simularAprovacao}
-        disabled={loading}
-        className="w-full mt-4 bg-accent text-white font-bold py-3 rounded-full disabled:opacity-50"
-      >
-        {loading ? "Confirmando..." : "Já paguei (simular aprovação)"}
-      </button>
-      <p className="text-xs text-ink-muted mt-2 text-center">
-        Pagamento simulado nesta fase — em produção, isso confirma sozinho quando o PIX cai.
-      </p>
+      {provider === "mercadopago" ? (
+        <>
+          <button
+            onClick={verificarAgora}
+            className="w-full mt-4 inline-flex items-center justify-center gap-2 bg-accent text-white font-bold py-3 rounded-full"
+          >
+            <Loader2 size={16} className="animate-spin" />
+            Aguardando confirmação — verificar agora
+          </button>
+          <p className="text-xs text-ink-muted mt-2 text-center">
+            Assim que o pagamento cair, esta tela confirma sozinha.
+          </p>
+        </>
+      ) : (
+        <>
+          <button
+            onClick={simularAprovacao}
+            disabled={loading}
+            className="w-full mt-4 bg-accent text-white font-bold py-3 rounded-full disabled:opacity-50"
+          >
+            {loading ? "Confirmando..." : "Já paguei (simular aprovação)"}
+          </button>
+          <p className="text-xs text-ink-muted mt-2 text-center">
+            Pagamento simulado nesta fase — em produção, isso confirma sozinho quando o PIX cai.
+          </p>
+        </>
+      )}
     </div>
   );
 }

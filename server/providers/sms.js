@@ -11,6 +11,39 @@ function gerarCodigo() {
   return String(crypto.randomInt(0, 1000000)).padStart(6, "0");
 }
 
+function normalizarTelefone(telefone) {
+  const digitos = String(telefone || "").replace(/\D/g, "");
+  return digitos.startsWith("55") ? digitos : `55${digitos}`;
+}
+
+async function enviarSmsZenvia({ telefone, mensagem }) {
+  const token = process.env.ZENVIA_API_TOKEN;
+  const from = process.env.ZENVIA_FROM;
+  if (!token || !from) {
+    const erro = new Error("Envio de SMS não configurado — falta ZENVIA_API_TOKEN/ZENVIA_FROM.");
+    erro.status = 503;
+    throw erro;
+  }
+
+  const res = await fetch("https://api.zenvia.com/v2/channels/sms/messages", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-API-TOKEN": token },
+    body: JSON.stringify({
+      from,
+      to: normalizarTelefone(telefone),
+      contents: [{ type: "text", text: mensagem }],
+    }),
+  });
+
+  if (!res.ok) {
+    const texto = await res.text().catch(() => "");
+    console.error("Falha ao enviar SMS via Zenvia:", res.status, texto);
+    const erro = new Error("Não foi possível enviar o SMS agora. Tente de novo em instantes.");
+    erro.status = 502;
+    throw erro;
+  }
+}
+
 export async function enviarCodigo({ telefone }) {
   const desde = Date.now() - JANELA_RATE_LIMIT_MS;
   const { rows } = await pool.query(
@@ -35,6 +68,11 @@ export async function enviarCodigo({ telefone }) {
   if (SMS_MODO === "simulado") {
     console.log(`[SMS SIMULADO] Código para ${telefone}: ${codigo}`);
     return { enviado: true, expiraEm, codigoSimulado: codigo };
+  }
+
+  if (SMS_MODO === "zenvia") {
+    await enviarSmsZenvia({ telefone, mensagem: `Seu código de verificação PLOC: ${codigo}` });
+    return { enviado: true, expiraEm };
   }
 
   throw new Error(`Provider de SMS ainda não implementado para modo "${SMS_MODO}".`);

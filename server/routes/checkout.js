@@ -4,6 +4,7 @@ import { requireCliente } from "../auth.js";
 import { calcularFrete, geocodificarEndereco, distanciaExcedeRaio } from "../frete.js";
 import { montarContratoTexto } from "../contrato.js";
 import * as pagamento from "../providers/pagamento.js";
+import { aplicarStatusPagamento, buscarPagamentoPorProviderPaymentId } from "../pagamentoStatus.js";
 
 const RESERVA_TTL_MS = 15 * 60 * 1000;
 
@@ -26,6 +27,7 @@ router.post("/", requireCliente, async (req, res) => {
     enderecoLng,
     clienteNomeCompleto,
     clienteCpf,
+    clienteEmail,
     contratoAceito, // { [produtoId]: true }
     formaPagamento,
     dadosCartao,
@@ -223,6 +225,9 @@ router.post("/", requireCliente, async (req, res) => {
         descricao: `Locação #${pedidoId}`,
         referenciaExterna: String(pedidoId),
         contaRecebedor: { tipo: "pix_key" },
+        clienteEmail,
+        clienteNomeCompleto,
+        clienteCpf,
       });
     } else {
       cobranca = await pagamento.criarCobrancaCartao({
@@ -232,14 +237,16 @@ router.post("/", requireCliente, async (req, res) => {
         parcelas: 1,
         referenciaExterna: String(pedidoId),
         contaRecebedor: { tipo: "pix_key" },
+        descricao: `Locação #${pedidoId}`,
       });
     }
 
     const { rows: pagamentoRows } = await client.query(
       `INSERT INTO pagamentos (pedido_id, provider, metodo, provider_payment_id, status, valor, qr_code_texto, payload_bruto, created_at, updated_at)
-       VALUES ($1,'simulado',$2,$3,$4,$5,$6,$7,$8,$8) RETURNING id`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) RETURNING id`,
       [
         pedidoId,
+        pagamento.nomeProvider(),
         formaPagamento,
         cobranca.providerPaymentId,
         cobranca.status,
@@ -284,7 +291,7 @@ router.post("/", requireCliente, async (req, res) => {
 });
 
 router.post("/pagamentos/:id/simular-aprovacao", requireCliente, async (req, res) => {
-  if ((process.env.PAYMENT_PROVIDER || "simulado") !== "simulado") {
+  if (pagamento.nomeProvider() !== "simulado") {
     return res.status(400).json({ error: "Disponível apenas em modo de pagamento simulado." });
   }
   const { rows } = await pool.query(
@@ -294,14 +301,52 @@ router.post("/pagamentos/:id/simular-aprovacao", requireCliente, async (req, res
     [req.params.id, req.user.id]
   );
   if (!rows.length) return res.status(404).json({ error: "Pagamento não encontrado." });
-  const { pedido_id: pedidoId } = rows[0];
 
-  const now = Date.now();
-  await pool.query(`UPDATE pagamentos SET status = 'aprovado', updated_at = $2 WHERE id = $1`, [req.params.id, now]);
-  await pool.query(`UPDATE pedidos SET status = 'pago', updated_at = $2 WHERE id = $1`, [pedidoId, now]);
-  await pool.query(`UPDATE locacao_itens SET status = 'pago', updated_at = $2 WHERE pedido_id = $1`, [pedidoId, now]);
+  await aplicarStatusPagamento(req.params.id, "aprovado");
+  res.json({ pedidoId: rows[0].pedido_id, status: "pago" });
+});
 
-  res.json({ pedidoId, status: "pago" });
+// Rota que o front consulta enquanto espera o Pix cair / cartão ser confirmado — reconsulta
+// a operadora na hora se ainda estiver pendente, sem depender só do webhook chegar a tempo.
+router.get("/pagamentos/:id/status", requireCliente, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT pg.id, pg.pedido_id, pg.status, pg.provider_payment_id FROM pagamentos pg
+     JOIN pedidos pe ON pe.id = pg.pedido_id
+     WHERE pg.id = $1 AND pe.cliente_id = $2`,
+    [req.params.id, req.user.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: "Pagamento não encontrado." });
+  const registro = rows[0];
+
+  let statusAtual = registro.status;
+  if (statusAtual === "pendente" && pagamento.nomeProvider() !== "simulado") {
+    try {
+      const consulta = await pagamento.consultarStatus(registro.provider_payment_id);
+      if (consulta.status !== statusAtual) {
+        await aplicarStatusPagamento(registro.id, consulta.status);
+        statusAtual = consulta.status;
+      }
+    } catch (err) {
+      console.error("Falha ao reconsultar pagamento:", err.message);
+    }
+  }
+
+  res.json({ pedidoId: registro.pedido_id, status: statusAtual === "aprovado" ? "pago" : statusAtual });
+});
+
+// Notificação assíncrona do Mercado Pago — configurada como notification_url na criação da cobrança.
+router.post("/webhook/mercadopago", async (req, res) => {
+  try {
+    const paymentId = req.body?.data?.id || req.query?.["data.id"];
+    if (!paymentId) return res.status(200).end();
+
+    const consulta = await pagamento.consultarStatus(paymentId);
+    const registro = await buscarPagamentoPorProviderPaymentId(paymentId);
+    if (registro) await aplicarStatusPagamento(registro.id, consulta.status);
+  } catch (err) {
+    console.error("Falha ao processar webhook do Mercado Pago:", err.message);
+  }
+  res.status(200).end();
 });
 
 export default router;

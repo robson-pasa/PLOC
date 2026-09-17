@@ -1,30 +1,58 @@
-import { useEffect, useState } from "react";
-import { CircleAlert, Phone } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { CircleAlert, Phone, Loader2 } from "lucide-react";
 import { apiJson, postJson, formatMoney } from "../../api.js";
 import RentalStatusBadge from "../../components/RentalStatusBadge.jsx";
 import WhatsAppLink from "../../components/WhatsAppLink.jsx";
 import PixQrDisplay from "../../components/PixQrDisplay.jsx";
+import CartaoMercadoPago from "../../components/CartaoMercadoPago.jsx";
 
 const STATUS_COM_FORNECEDOR = ["pago", "aguardando_retirada_entrega", "em_locacao", "devolucao_solicitada", "devolvido"];
+const INTERVALO_POLLING_MS = 3000;
 
-function BlocoDano({ locacao, onAtualizado }) {
+function BlocoDano({ locacao, onAtualizado, config }) {
   const [formaPagamento, setFormaPagamento] = useState("pix");
   const [pagando, setPagando] = useState(false);
   const [simulando, setSimulando] = useState(false);
   const [erro, setErro] = useState("");
+  const intervaloRef = useRef(null);
+
+  const provider = config?.paymentProvider || "simulado";
+
+  useEffect(() => {
+    if (provider !== "mercadopago" || locacao.danoStatus !== "cobranca_gerada" || !locacao.danoPagamento) return;
+    intervaloRef.current = setInterval(async () => {
+      try {
+        const r = await apiJson(`/locacoes/danos-pagamentos/${locacao.danoPagamento.id}/status`);
+        if (r.danoStatus !== locacao.danoStatus) onAtualizado();
+      } catch {
+        /* tenta de novo no próximo ciclo */
+      }
+    }, INTERVALO_POLLING_MS);
+    return () => clearInterval(intervaloRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [provider, locacao.danoStatus, locacao.danoPagamento?.id]);
 
   if (!locacao.danoReportado) return null;
 
-  async function pagar() {
+  async function pagar(dadosCartao) {
     setErro("");
     setPagando(true);
     try {
-      await postJson(`/locacoes/${locacao.id}/pagar-dano`, { formaPagamento });
+      await postJson(`/locacoes/${locacao.id}/pagar-dano`, { formaPagamento, dadosCartao });
       onAtualizado();
     } catch (err) {
       setErro(err.message);
     } finally {
       setPagando(false);
+    }
+  }
+
+  async function verificarAgora() {
+    try {
+      const r = await apiJson(`/locacoes/danos-pagamentos/${locacao.danoPagamento.id}/status`);
+      if (r.danoStatus !== locacao.danoStatus) onAtualizado();
+    } catch (err) {
+      setErro(err.message);
     }
   }
 
@@ -77,25 +105,41 @@ function BlocoDano({ locacao, onAtualizado }) {
             </button>
           </div>
           {erro && <p className="text-sm text-danger">{erro}</p>}
-          <button onClick={pagar} disabled={pagando} className="w-full py-2.5 rounded-lg bg-danger text-white font-semibold disabled:opacity-50">
-            {pagando ? "Processando..." : `Pagar ${formatMoney(locacao.danoValor)}`}
-          </button>
+          {formaPagamento === "pix" ? (
+            <button onClick={() => pagar()} disabled={pagando} className="w-full py-2.5 rounded-lg bg-danger text-white font-semibold disabled:opacity-50">
+              {pagando ? "Processando..." : `Pagar ${formatMoney(locacao.danoValor)}`}
+            </button>
+          ) : (
+            <CartaoMercadoPago
+              key={locacao.id}
+              publicKey={config?.mercadoPagoPublicKey || ""}
+              valor={Number(locacao.danoValor)}
+              onToken={pagar}
+              onErro={setErro}
+            />
+          )}
         </div>
       )}
 
       {locacao.danoStatus === "cobranca_gerada" && locacao.danoPagamento && (
         <div className="space-y-2">
-          {locacao.danoPagamento.metodo === "pix" ? (
-            <>
-              <PixQrDisplay qrCodeTexto={locacao.danoPagamento.qrCodeTexto} />
-              <button
-                onClick={simularAprovacao}
-                disabled={simulando}
-                className="w-full py-2.5 rounded-lg bg-accent text-white font-semibold disabled:opacity-50"
-              >
-                {simulando ? "Confirmando..." : "Já paguei (simular aprovação)"}
-              </button>
-            </>
+          {locacao.danoPagamento.metodo === "pix" && <PixQrDisplay qrCodeTexto={locacao.danoPagamento.qrCodeTexto} />}
+          {provider === "mercadopago" ? (
+            <button
+              onClick={verificarAgora}
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-lg bg-accent text-white font-semibold"
+            >
+              <Loader2 size={16} className="animate-spin" />
+              Aguardando confirmação — verificar agora
+            </button>
+          ) : locacao.danoPagamento.metodo === "pix" ? (
+            <button
+              onClick={simularAprovacao}
+              disabled={simulando}
+              className="w-full py-2.5 rounded-lg bg-accent text-white font-semibold disabled:opacity-50"
+            >
+              {simulando ? "Confirmando..." : "Já paguei (simular aprovação)"}
+            </button>
           ) : (
             <p className="text-sm text-ink-muted">Pagamento com cartão em processamento...</p>
           )}
@@ -115,6 +159,7 @@ export default function MyRentalsPage() {
   const [avariaFotos, setAvariaFotos] = useState([]);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState("");
+  const [config, setConfig] = useState(null);
 
   function recarregar() {
     setLoading(true);
@@ -125,6 +170,9 @@ export default function MyRentalsPage() {
   }
 
   useEffect(recarregar, []);
+  useEffect(() => {
+    apiJson("/admin-config/publicas").then(setConfig).catch(() => {});
+  }, []);
 
   async function solicitarDevolucao(id) {
     await postJson(`/locacoes/${id}/solicitar-devolucao`, {});
@@ -251,7 +299,7 @@ export default function MyRentalsPage() {
                 </div>
               )}
 
-              <BlocoDano locacao={l} onAtualizado={recarregar} />
+              <BlocoDano locacao={l} onAtualizado={recarregar} config={config} />
             </div>
           ))}
         </div>

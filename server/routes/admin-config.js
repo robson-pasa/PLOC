@@ -25,6 +25,7 @@ router.get("/", requireAdmin, async (req, res) => {
 router.get("/publicas", async (req, res) => {
   const { rows } = await pool.query(`SELECT * FROM configuracoes WHERE id = 1`);
   const c = rowToConfig(rows[0]);
+  const paymentProvider = process.env.PAYMENT_PROVIDER || "simulado";
   res.json({
     comissaoPercentual: c.comissaoPercentual,
     plataforma: {
@@ -32,6 +33,8 @@ router.get("/publicas", async (req, res) => {
       cnpj: c.plataformaCnpj,
       endereco: c.plataformaEndereco,
     },
+    paymentProvider,
+    mercadoPagoPublicKey: paymentProvider === "mercadopago" ? process.env.MERCADOPAGO_PUBLIC_KEY || "" : "",
   });
 });
 

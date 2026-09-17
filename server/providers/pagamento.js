@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import QRCode from "qrcode";
+import * as mercadopago from "./mercadopago.js";
 
 // Interface trocável: quando PAYMENT_PROVIDER=mercadopago existir de verdade,
 // basta criar um mercadopago.js com a mesma assinatura e trocar aqui.
@@ -30,20 +31,28 @@ async function criarCobrancaCartaoSimulada({ dadosCartao }) {
 
 export async function criarCobrancaPix(params) {
   if (PROVIDER === "simulado") return criarCobrancaPixSimulada(params);
+  if (PROVIDER === "mercadopago") return mercadopago.criarCobrancaPix(params);
   throw new Error(`Provider de pagamento "${PROVIDER}" ainda não implementado.`);
 }
 
 export async function criarCobrancaCartao(params) {
   if (PROVIDER === "simulado") return criarCobrancaCartaoSimulada(params);
+  if (PROVIDER === "mercadopago") return mercadopago.criarCobrancaCartao(params);
   throw new Error(`Provider de pagamento "${PROVIDER}" ainda não implementado.`);
 }
 
 export async function consultarStatus(providerPaymentId) {
   if (PROVIDER === "simulado") return { status: "pendente", providerPaymentId };
+  if (PROVIDER === "mercadopago") return mercadopago.consultarStatus(providerPaymentId);
   throw new Error(`Provider de pagamento "${PROVIDER}" ainda não implementado.`);
 }
 
 export async function estornar(providerPaymentId) {
   if (PROVIDER === "simulado") return { status: "estornado", providerPaymentId };
+  if (PROVIDER === "mercadopago") return mercadopago.estornar(providerPaymentId);
   throw new Error(`Provider de pagamento "${PROVIDER}" ainda não implementado.`);
+}
+
+export function nomeProvider() {
+  return PROVIDER;
 }

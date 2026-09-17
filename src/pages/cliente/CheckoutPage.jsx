@@ -4,6 +4,7 @@ import { apiJson, postJson, formatMoney, setToken, decodeToken, montarContratoPr
 import ContractAcceptBox from "../../components/ContractAcceptBox.jsx";
 import AddressAutocomplete from "../../components/AddressAutocomplete.jsx";
 import OtpInput from "../../components/OtpInput.jsx";
+import CartaoMercadoPago from "../../components/CartaoMercadoPago.jsx";
 
 const inputClass =
   "w-full rounded-lg border border-border bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent";
@@ -29,6 +30,8 @@ function FreteLinha({ label, valor }) {
 export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onCheckoutComplete, setPage }) {
   const [clienteNomeCompleto, setClienteNomeCompleto] = useState("");
   const [clienteCpf, setClienteCpf] = useState("");
+  const [clienteEmail, setClienteEmail] = useState("");
+  const [config, setConfig] = useState(null);
   const [tipoEntregaIda, setTipoEntregaIda] = useState("retirada");
   const [tipoEntregaVolta, setTipoEntregaVolta] = useState("cliente_devolve");
   const [endereco, setEndereco] = useState(null); // { endereco, lat, lng }
@@ -46,7 +49,6 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
   const [otpSimulado, setOtpSimulado] = useState("");
 
   const [formaPagamento, setFormaPagamento] = useState("pix");
-  const [cartao, setCartao] = useState({ numero: "", validade: "", cvv: "", nome: "" });
 
   const [erro, setErro] = useState("");
   const [loading, setLoading] = useState(false);
@@ -61,6 +63,10 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
       setProdutos(porId);
     });
   }, [carrinho]);
+
+  useEffect(() => {
+    apiJson("/admin-config/publicas").then(setConfig).catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!precisaEndereco || !endereco?.lat) {
@@ -118,18 +124,18 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
     }
   }
 
-  async function finalizar() {
+  function validarAntesDoPagamento() {
+    if (!clienteVerificado) return "Confirme seu telefone com o código SMS antes de continuar.";
+    if (precisaEndereco && !endereco?.lat) return "Selecione um endereço de entrega da lista de sugestões.";
+    if (!todosContratosAceitos) return "Aceite o contrato de todos os produtos do carrinho.";
+    return null;
+  }
+
+  async function finalizar(dadosCartao) {
     setErro("");
-    if (!clienteVerificado) {
-      setErro("Confirme seu telefone com o código SMS antes de continuar.");
-      return;
-    }
-    if (precisaEndereco && !endereco?.lat) {
-      setErro("Selecione um endereço de entrega da lista de sugestões.");
-      return;
-    }
-    if (!todosContratosAceitos) {
-      setErro("Aceite o contrato de todos os produtos do carrinho.");
+    const problema = validarAntesDoPagamento();
+    if (problema) {
+      setErro(problema);
       return;
     }
     setLoading(true);
@@ -144,9 +150,10 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
         enderecoLng: precisaEndereco ? endereco.lng : null,
         clienteNomeCompleto,
         clienteCpf,
+        clienteEmail: clienteEmail || undefined,
         contratoAceito: aceitos,
         formaPagamento,
-        dadosCartao: formaPagamento === "cartao" ? cartao : undefined,
+        dadosCartao: formaPagamento === "cartao" ? dadosCartao : undefined,
       });
       onCheckoutComplete(resultado);
     } catch (err) {
@@ -154,6 +161,15 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
     } finally {
       setLoading(false);
     }
+  }
+
+  function handleCartaoToken(dadosCartao) {
+    const problema = validarAntesDoPagamento();
+    if (problema) {
+      setErro(problema);
+      return;
+    }
+    finalizar(dadosCartao);
   }
 
   return (
@@ -176,6 +192,15 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
         <label className="block">
           <span className="block text-sm font-semibold text-ink mb-1">CPF</span>
           <input className={inputClass} value={clienteCpf} onChange={(e) => setClienteCpf(e.target.value)} />
+        </label>
+        <label className="block">
+          <span className="block text-sm font-semibold text-ink mb-1">E-mail (opcional, pro recibo do pagamento)</span>
+          <input
+            type="email"
+            className={inputClass}
+            value={clienteEmail}
+            onChange={(e) => setClienteEmail(e.target.value)}
+          />
         </label>
       </section>
 
@@ -313,26 +338,13 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
           </button>
         </div>
         {formaPagamento === "cartao" && (
-          <div className="grid grid-cols-2 gap-2">
-            <input
-              className={`${inputClass} col-span-2`}
-              placeholder="Número do cartão"
-              value={cartao.numero}
-              onChange={(e) => setCartao((c) => ({ ...c, numero: e.target.value }))}
-            />
-            <input
-              className={inputClass}
-              placeholder="Validade"
-              value={cartao.validade}
-              onChange={(e) => setCartao((c) => ({ ...c, validade: e.target.value }))}
-            />
-            <input
-              className={inputClass}
-              placeholder="CVV"
-              value={cartao.cvv}
-              onChange={(e) => setCartao((c) => ({ ...c, cvv: e.target.value }))}
-            />
-          </div>
+          <CartaoMercadoPago
+            key={Math.round(totalGeral * 100)}
+            publicKey={config?.mercadoPagoPublicKey || ""}
+            valor={totalGeral}
+            onToken={handleCartaoToken}
+            onErro={setErro}
+          />
         )}
       </section>
 
@@ -374,13 +386,17 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
 
       {erro && <p className="text-sm text-danger">{erro}</p>}
 
-      <button
-        onClick={finalizar}
-        disabled={loading}
-        className="w-full bg-accent text-white font-bold py-3 rounded-full disabled:opacity-50"
-      >
-        {loading ? "Processando..." : `Pagar ${formatMoney(totalGeral)}`}
-      </button>
+      {formaPagamento === "pix" ? (
+        <button
+          onClick={() => finalizar()}
+          disabled={loading}
+          className="w-full bg-accent text-white font-bold py-3 rounded-full disabled:opacity-50"
+        >
+          {loading ? "Processando..." : `Pagar ${formatMoney(totalGeral)}`}
+        </button>
+      ) : (
+        loading && <p className="text-center text-sm text-ink-muted">Processando pagamento...</p>
+      )}
     </div>
   );
 }

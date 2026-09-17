@@ -4,6 +4,7 @@ import { pool } from "../db.js";
 import { requireCliente, requireVendedor, requireAdmin } from "../auth.js";
 import { salvarArquivo } from "../storage/index.js";
 import * as pagamento from "../providers/pagamento.js";
+import { aplicarStatusPagamento } from "../pagamentoStatus.js";
 
 const uploadFotos = multer({
   storage: multer.memoryStorage(),
@@ -144,7 +145,9 @@ router.post("/:id/pagar-dano", requireCliente, async (req, res) => {
     return res.status(400).json({ error: "Escolha a forma de pagamento (pix ou cartão)." });
   }
   const { rows } = await pool.query(
-    `SELECT li.id, li.pedido_id, li.dano_valor, li.dano_status FROM locacao_itens li
+    `SELECT li.id, li.pedido_id, li.dano_valor, li.dano_status,
+            pe.cliente_nome_completo, pe.cliente_cpf
+     FROM locacao_itens li
      JOIN pedidos pe ON pe.id = li.pedido_id
      WHERE li.id = $1 AND pe.cliente_id = $2`,
     [req.params.id, req.user.id]
@@ -161,6 +164,8 @@ router.post("/:id/pagar-dano", requireCliente, async (req, res) => {
       valorCentavos: Math.round(Number(item.dano_valor) * 100),
       descricao: `Cobrança de avaria — locação #${item.id}`,
       referenciaExterna: `dano-${item.id}`,
+      clienteNomeCompleto: item.cliente_nome_completo,
+      clienteCpf: item.cliente_cpf,
     });
   } else {
     cobranca = await pagamento.criarCobrancaCartao({
@@ -169,16 +174,18 @@ router.post("/:id/pagar-dano", requireCliente, async (req, res) => {
       dadosCartao,
       parcelas: 1,
       referenciaExterna: `dano-${item.id}`,
+      descricao: `Cobrança de avaria — locação #${item.id}`,
     });
   }
 
   const now = Date.now();
   const { rows: pagamentoRows } = await pool.query(
     `INSERT INTO pagamentos (pedido_id, locacao_item_id, provider, metodo, provider_payment_id, status, valor, qr_code_texto, payload_bruto, created_at, updated_at)
-     VALUES ($1,$2,'simulado',$3,$4,$5,$6,$7,$8,$9,$9) RETURNING id`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10) RETURNING id`,
     [
       item.pedido_id,
       item.id,
+      pagamento.nomeProvider(),
       formaPagamento,
       cobranca.providerPaymentId,
       cobranca.status,
@@ -206,7 +213,7 @@ router.post("/:id/pagar-dano", requireCliente, async (req, res) => {
 });
 
 router.post("/danos-pagamentos/:id/simular-aprovacao", requireCliente, async (req, res) => {
-  if ((process.env.PAYMENT_PROVIDER || "simulado") !== "simulado") {
+  if (pagamento.nomeProvider() !== "simulado") {
     return res.status(400).json({ error: "Disponível apenas em modo de pagamento simulado." });
   }
   const { rows } = await pool.query(
@@ -217,13 +224,37 @@ router.post("/danos-pagamentos/:id/simular-aprovacao", requireCliente, async (re
     [req.params.id, req.user.id]
   );
   if (!rows.length) return res.status(404).json({ error: "Pagamento não encontrado." });
-  const { id: pagamentoId, locacao_item_id: locacaoItemId } = rows[0];
 
-  const now = Date.now();
-  await pool.query(`UPDATE pagamentos SET status = 'aprovado', updated_at = $2 WHERE id = $1`, [pagamentoId, now]);
-  await pool.query(`UPDATE locacao_itens SET dano_status = 'pago', updated_at = $2 WHERE id = $1`, [locacaoItemId, now]);
+  await aplicarStatusPagamento(req.params.id, "aprovado");
+  res.json({ id: rows[0].locacao_item_id, danoStatus: "pago" });
+});
 
-  res.json({ id: locacaoItemId, danoStatus: "pago" });
+router.get("/danos-pagamentos/:id/status", requireCliente, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT pg.id, pg.locacao_item_id, pg.status, pg.provider_payment_id, li.dano_status
+     FROM pagamentos pg
+     JOIN locacao_itens li ON li.id = pg.locacao_item_id
+     JOIN pedidos pe ON pe.id = li.pedido_id
+     WHERE pg.id = $1 AND pe.cliente_id = $2`,
+    [req.params.id, req.user.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: "Pagamento não encontrado." });
+  const registro = rows[0];
+
+  let danoStatus = registro.dano_status;
+  if (registro.status === "pendente" && pagamento.nomeProvider() !== "simulado") {
+    try {
+      const consulta = await pagamento.consultarStatus(registro.provider_payment_id);
+      if (consulta.status !== registro.status) {
+        await aplicarStatusPagamento(registro.id, consulta.status);
+        if (consulta.status === "aprovado") danoStatus = "pago";
+      }
+    } catch (err) {
+      console.error("Falha ao reconsultar pagamento de avaria:", err.message);
+    }
+  }
+
+  res.json({ id: registro.locacao_item_id, danoStatus });
 });
 
 // ---------- Vendedor ----------
