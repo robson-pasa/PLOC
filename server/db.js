@@ -43,6 +43,8 @@ export async function initDb() {
   await pool.query(`ALTER TABLE vendedores ADD COLUMN IF NOT EXISTS contrato_plataforma_aceito_em BIGINT;`);
   // Bairro/cidade estruturados (vindos do Nominatim) — usados na vitrine em vez do endereço completo, por privacidade.
   await pool.query(`ALTER TABLE vendedores ADD COLUMN IF NOT EXISTS endereco_bairro TEXT;`);
+  // Tipo da chave PIX — exigido pela API de repasse (Transfeera) pra saber como validar a chave.
+  await pool.query(`ALTER TABLE vendedores ADD COLUMN IF NOT EXISTS chave_pix_tipo TEXT;`);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS categorias (
@@ -253,10 +255,23 @@ export async function initDb() {
       vendedor_id INTEGER NOT NULL REFERENCES vendedores(id),
       pedido_id INTEGER NOT NULL REFERENCES pedidos(id),
       valor NUMERIC(10,2) NOT NULL,
-      status TEXT NOT NULL DEFAULT 'pendente' CHECK (status IN ('pendente','liberado','retido_disputa')),
+      status TEXT NOT NULL DEFAULT 'pendente' CHECK (status IN ('pendente','liberado','retido_disputa','processando','falhou')),
       liberado_em BIGINT,
+      provider_transfer_id TEXT,
+      chave_pix_snapshot TEXT,
+      chave_pix_tipo_snapshot TEXT,
+      erro TEXT,
       created_at BIGINT NOT NULL
     );
   `);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_repasses_vendedor ON repasses (vendedor_id);`);
+  // Repasse via API (Transfeera) é assíncrono — ganha estados intermediários e rastro do que foi enviado/deu erro.
+  await pool.query(`ALTER TABLE repasses ADD COLUMN IF NOT EXISTS provider_transfer_id TEXT;`);
+  await pool.query(`ALTER TABLE repasses ADD COLUMN IF NOT EXISTS chave_pix_snapshot TEXT;`);
+  await pool.query(`ALTER TABLE repasses ADD COLUMN IF NOT EXISTS chave_pix_tipo_snapshot TEXT;`);
+  await pool.query(`ALTER TABLE repasses ADD COLUMN IF NOT EXISTS erro TEXT;`);
+  await pool.query(`ALTER TABLE repasses DROP CONSTRAINT IF EXISTS repasses_status_check;`);
+  await pool.query(
+    `ALTER TABLE repasses ADD CONSTRAINT repasses_status_check CHECK (status IN ('pendente','liberado','retido_disputa','processando','falhou'));`
+  );
 }

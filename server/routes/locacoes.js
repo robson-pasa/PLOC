@@ -5,6 +5,9 @@ import { requireCliente, requireVendedor, requireAdmin } from "../auth.js";
 import { salvarArquivo } from "../storage/index.js";
 import * as pagamento from "../providers/pagamento.js";
 import { aplicarStatusPagamento } from "../pagamentoStatus.js";
+import { criarTransferenciaPix, consultarSaldoTransfeera } from "../providers/transfeera.js";
+
+const PAYOUT_PROVIDER = process.env.PAYOUT_PROVIDER || "simulado";
 
 const uploadFotos = multer({
   storage: multer.memoryStorage(),
@@ -412,7 +415,8 @@ router.post("/admin/danos/:id/aprovar", requireAdmin, async (req, res) => {
 
 router.get("/admin/repasses", requireAdmin, async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT r.id, r.vendedor_id, v.nome_fantasia AS vendedor_nome, r.pedido_id, r.valor, r.status, r.liberado_em, r.created_at
+    `SELECT r.id, r.vendedor_id, v.nome_fantasia AS vendedor_nome, v.chave_pix, v.chave_pix_tipo,
+            r.pedido_id, r.valor, r.status, r.liberado_em, r.created_at, r.erro
      FROM repasses r JOIN vendedores v ON v.id = r.vendedor_id ORDER BY r.created_at DESC`
   );
   res.json(
@@ -420,22 +424,67 @@ router.get("/admin/repasses", requireAdmin, async (req, res) => {
       id: r.id,
       vendedorId: r.vendedor_id,
       vendedorNome: r.vendedor_nome,
+      chavePix: r.chave_pix,
+      chavePixTipo: r.chave_pix_tipo,
       pedidoId: r.pedido_id,
       valor: Number(r.valor),
       status: r.status,
       liberadoEm: r.liberado_em ? Number(r.liberado_em) : null,
       criadoEm: Number(r.created_at),
+      erro: r.erro,
     }))
   );
 });
 
+router.get("/admin/repasses/saldo", requireAdmin, async (req, res) => {
+  if (PAYOUT_PROVIDER !== "transfeera") return res.json({ disponivel: false });
+  try {
+    const { saldoCentavos } = await consultarSaldoTransfeera();
+    res.json({ disponivel: true, saldo: saldoCentavos / 100 });
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message || "Não foi possível consultar o saldo." });
+  }
+});
+
 router.post("/admin/repasses/:id/liberar", requireAdmin, async (req, res) => {
   const { rows } = await pool.query(
-    `UPDATE repasses SET status = 'liberado', liberado_em = $2 WHERE id = $1 AND status = 'pendente' RETURNING id`,
-    [req.params.id, Date.now()]
+    `SELECT r.id, r.valor, r.vendedor_id, v.chave_pix, v.chave_pix_tipo, v.cpf_cnpj
+     FROM repasses r JOIN vendedores v ON v.id = r.vendedor_id
+     WHERE r.id = $1 AND r.status IN ('pendente','falhou')`,
+    [req.params.id]
   );
   if (!rows.length) return res.status(404).json({ error: "Repasse não encontrado ou já liberado." });
-  res.json({ id: rows[0].id, status: "liberado" });
+  const repasse = rows[0];
+
+  if (PAYOUT_PROVIDER === "simulado") {
+    await pool.query(`UPDATE repasses SET status = 'liberado', liberado_em = $2, erro = NULL WHERE id = $1`, [
+      repasse.id,
+      Date.now(),
+    ]);
+    return res.json({ id: repasse.id, status: "liberado" });
+  }
+
+  try {
+    const { providerTransferId } = await criarTransferenciaPix({
+      valorCentavos: Math.round(Number(repasse.valor) * 100),
+      pixKey: repasse.chave_pix,
+      pixKeyType: repasse.chave_pix_tipo,
+      cpfCnpjTitular: repasse.cpf_cnpj,
+      descricao: `Repasse PLOC — pedido/repasse #${repasse.id}`,
+      idempotencyKey: `repasse-${repasse.id}`,
+    });
+    await pool.query(
+      `UPDATE repasses SET status = 'processando', provider_transfer_id = $2, chave_pix_snapshot = $3, chave_pix_tipo_snapshot = $4, erro = NULL WHERE id = $1`,
+      [repasse.id, providerTransferId, repasse.chave_pix, repasse.chave_pix_tipo]
+    );
+    res.json({ id: repasse.id, status: "processando" });
+  } catch (err) {
+    await pool.query(`UPDATE repasses SET status = 'falhou', erro = $2 WHERE id = $1`, [
+      repasse.id,
+      err.message || "Falha desconhecida ao transferir.",
+    ]);
+    res.status(err.status || 500).json({ error: err.message || "Não foi possível transferir o repasse." });
+  }
 });
 
 export default router;

@@ -12,7 +12,17 @@ const EMPTY = {
   senha: "",
   telefone: "",
   chavePix: "",
+  chavePixTipo: "",
 };
+
+const TIPOS_CHAVE_PIX = [
+  { value: "", label: "Selecione..." },
+  { value: "CPF", label: "CPF" },
+  { value: "CNPJ", label: "CNPJ" },
+  { value: "EMAIL", label: "E-mail" },
+  { value: "TELEFONE", label: "Telefone" },
+  { value: "ALEATORIA", label: "Chave aleatória" },
+];
 
 const inputClass =
   "w-full rounded-lg border border-border bg-surface px-3 py-2 text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-accent";
@@ -121,9 +131,20 @@ export default function VendorSignupPage({ setPage }) {
         </Field>
         <AddressAutocomplete value={endereco} onSelect={setEndereco} label="Endereço de retirada dos produtos" />
         <DeliveryRadiusMap origem={endereco} raioKm={raioEntregaKm} onChange={setRaioEntregaKm} />
-        <Field label="Chave PIX para receber os pagamentos">
-          <input className={inputClass} value={form.chavePix} onChange={(e) => update("chavePix", e.target.value)} />
-        </Field>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Chave PIX para receber os pagamentos">
+            <input className={inputClass} value={form.chavePix} onChange={(e) => update("chavePix", e.target.value)} />
+          </Field>
+          <Field label="Tipo de chave PIX">
+            <select className={inputClass} value={form.chavePixTipo} onChange={(e) => update("chavePixTipo", e.target.value)}>
+              {TIPOS_CHAVE_PIX.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
 
         <ContractAcceptBox
           contratoTexto={contratoTexto}

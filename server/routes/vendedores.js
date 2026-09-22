@@ -15,7 +15,7 @@ router.get("/", async (req, res) => {
 router.get("/admin", requireAdmin, async (req, res) => {
   const { rows } = await pool.query(
     `SELECT id, nome_fantasia, cpf_cnpj, email, telefone, endereco_retirada, endereco_lat, endereco_lng,
-            raio_entrega_km, horario_funcionamento, chave_pix, status, created_at
+            raio_entrega_km, horario_funcionamento, chave_pix, chave_pix_tipo, status, created_at
      FROM vendedores ORDER BY CASE status WHEN 'pendente' THEN 0 ELSE 1 END, created_at DESC`
   );
   res.json(
@@ -31,6 +31,7 @@ router.get("/admin", requireAdmin, async (req, res) => {
       raioEntregaKm: r.raio_entrega_km ? Number(r.raio_entrega_km) : null,
       horarioFuncionamento: r.horario_funcionamento,
       chavePix: r.chave_pix,
+      chavePixTipo: r.chave_pix_tipo,
       status: r.status,
       createdAt: Number(r.created_at),
     }))
@@ -39,7 +40,7 @@ router.get("/admin", requireAdmin, async (req, res) => {
 
 router.get("/me", requireVendedor, async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT id, nome_fantasia, cpf_cnpj, email, telefone, endereco_retirada, endereco_lat, endereco_lng, endereco_bairro, raio_entrega_km, chave_pix, horario_funcionamento, status
+    `SELECT id, nome_fantasia, cpf_cnpj, email, telefone, endereco_retirada, endereco_lat, endereco_lng, endereco_bairro, raio_entrega_km, chave_pix, chave_pix_tipo, horario_funcionamento, status
      FROM vendedores WHERE id = $1`,
     [req.user.id]
   );
@@ -57,6 +58,7 @@ router.get("/me", requireVendedor, async (req, res) => {
     enderecoBairro: v.endereco_bairro,
     raioEntregaKm: v.raio_entrega_km ? Number(v.raio_entrega_km) : null,
     chavePix: v.chave_pix,
+    chavePixTipo: v.chave_pix_tipo,
     horarioFuncionamento: v.horario_funcionamento,
     status: v.status,
   });
@@ -98,6 +100,7 @@ router.patch("/:id", requireVendedorDonoOuAdmin, async (req, res) => {
     enderecoRetiradaBairro,
     raioEntregaKm,
     chavePix,
+    chavePixTipo,
     horarioFuncionamento,
   } = req.body || {};
   const sets = [];
@@ -118,6 +121,10 @@ router.patch("/:id", requireVendedorDonoOuAdmin, async (req, res) => {
   if (chavePix !== undefined) {
     params.push(chavePix);
     sets.push(`chave_pix = $${params.length}`);
+  }
+  if (chavePixTipo !== undefined) {
+    params.push(chavePixTipo || null);
+    sets.push(`chave_pix_tipo = $${params.length}`);
   }
   if (horarioFuncionamento !== undefined) {
     if (horarioFuncionamento !== null && !horarioFuncionamentoValido(horarioFuncionamento)) {

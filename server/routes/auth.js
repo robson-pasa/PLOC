@@ -47,6 +47,7 @@ router.post("/vendedor/cadastro", async (req, res) => {
     enderecoRetiradaBairro,
     raioEntregaKm,
     chavePix,
+    chavePixTipo,
     contratoPlataformaAceito,
   } = req.body || {};
   if (!nomeFantasia || !cpfCnpj || !email || !senha || !telefone || !enderecoRetirada) {
@@ -94,9 +95,9 @@ router.post("/vendedor/cadastro", async (req, res) => {
   const { rows } = await pool.query(
     `INSERT INTO vendedores (
        nome_fantasia, cpf_cnpj, email, senha_hash, telefone, endereco_retirada, endereco_lat, endereco_lng,
-       endereco_bairro, raio_entrega_km, chave_pix, contrato_plataforma_texto_snapshot, contrato_plataforma_aceito_em,
+       endereco_bairro, raio_entrega_km, chave_pix, chave_pix_tipo, contrato_plataforma_texto_snapshot, contrato_plataforma_aceito_em,
        status, created_at, updated_at
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pendente',$14,$14) RETURNING id`,
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'pendente',$15,$15) RETURNING id`,
     [
       nomeFantasia,
       cpfCnpj,
@@ -109,6 +110,7 @@ router.post("/vendedor/cadastro", async (req, res) => {
       bairro,
       raioEntregaKm || null,
       chavePix || null,
+      chavePixTipo || null,
       contratoPlataformaTexto,
       now,
       now,

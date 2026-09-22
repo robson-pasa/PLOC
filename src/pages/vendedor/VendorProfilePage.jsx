@@ -7,6 +7,23 @@ import DeliveryRadiusMap from "../../components/DeliveryRadiusMap.jsx";
 const inputClass =
   "w-full rounded-lg border border-border bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent";
 
+const TIPOS_CHAVE_PIX = [
+  { value: "", label: "Selecione..." },
+  { value: "CPF", label: "CPF" },
+  { value: "CNPJ", label: "CNPJ" },
+  { value: "EMAIL", label: "E-mail" },
+  { value: "TELEFONE", label: "Telefone" },
+  { value: "ALEATORIA", label: "Chave aleatória" },
+];
+
+const REPASSE_STATUS_LABEL = {
+  pendente: { texto: "Pendente", classe: "text-accent-dark" },
+  processando: { texto: "Processando", classe: "text-accent-dark" },
+  liberado: { texto: "Liberado", classe: "text-secondary" },
+  falhou: { texto: "Falhou — contate o suporte", classe: "text-danger" },
+  retido_disputa: { texto: "Retido (disputa)", classe: "text-danger" },
+};
+
 export default function VendorProfilePage({ vendedorId }) {
   const [form, setForm] = useState(null);
   const [endereco, setEndereco] = useState(null);
@@ -19,7 +36,7 @@ export default function VendorProfilePage({ vendedorId }) {
   useEffect(() => {
     apiJson("/vendedores/me")
       .then((v) => {
-        setForm({ nomeFantasia: v.nomeFantasia, telefone: v.telefone, chavePix: v.chavePix || "" });
+        setForm({ nomeFantasia: v.nomeFantasia, telefone: v.telefone, chavePix: v.chavePix || "", chavePixTipo: v.chavePixTipo || "" });
         setEndereco({ endereco: v.enderecoRetirada, lat: v.enderecoLat, lng: v.enderecoLng, bairro: v.enderecoBairro });
         setRaioEntregaKm(v.raioEntregaKm);
         setHorarioFuncionamento(v.horarioFuncionamento || horarioFuncionamentoPadrao());
@@ -86,10 +103,22 @@ export default function VendorProfilePage({ vendedorId }) {
           </label>
           <AddressAutocomplete value={endereco} onSelect={setEndereco} label="Endereço de retirada" />
           <DeliveryRadiusMap origem={endereco} raioKm={raioEntregaKm} onChange={setRaioEntregaKm} />
-          <label className="block">
-            <span className="block text-sm font-semibold text-ink mb-1">Chave PIX para receber pagamentos</span>
-            <input className={inputClass} value={form.chavePix} onChange={(e) => update("chavePix", e.target.value)} />
-          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block">
+              <span className="block text-sm font-semibold text-ink mb-1">Chave PIX para receber pagamentos</span>
+              <input className={inputClass} value={form.chavePix} onChange={(e) => update("chavePix", e.target.value)} />
+            </label>
+            <label className="block">
+              <span className="block text-sm font-semibold text-ink mb-1">Tipo de chave PIX</span>
+              <select className={inputClass} value={form.chavePixTipo} onChange={(e) => update("chavePixTipo", e.target.value)}>
+                {TIPOS_CHAVE_PIX.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
 
           <div>
             <span className="block text-sm font-semibold text-ink mb-1">Dias e horários de despacho</span>
@@ -146,15 +175,16 @@ export default function VendorProfilePage({ vendedorId }) {
           <p className="text-ink-muted text-sm">Nenhum repasse ainda.</p>
         ) : (
           <div className="space-y-2">
-            {repasses.map((r) => (
-              <div key={r.id} className="flex items-center justify-between bg-surface border border-border rounded-lg p-3 text-sm">
-                <span>Pedido #{r.pedidoId}</span>
-                <span className="font-semibold">{formatMoney(r.valor)}</span>
-                <span className={r.status === "liberado" ? "text-secondary" : "text-accent-dark"}>
-                  {r.status === "liberado" ? "Liberado" : "Pendente"}
-                </span>
-              </div>
-            ))}
+            {repasses.map((r) => {
+              const statusInfo = REPASSE_STATUS_LABEL[r.status] || REPASSE_STATUS_LABEL.pendente;
+              return (
+                <div key={r.id} className="flex items-center justify-between bg-surface border border-border rounded-lg p-3 text-sm">
+                  <span>Pedido #{r.pedidoId}</span>
+                  <span className="font-semibold">{formatMoney(r.valor)}</span>
+                  <span className={statusInfo.classe}>{statusInfo.texto}</span>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

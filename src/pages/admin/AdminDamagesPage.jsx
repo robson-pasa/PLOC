@@ -1,13 +1,25 @@
 import { useEffect, useState } from "react";
+import { AlertTriangle } from "lucide-react";
 import { apiJson, formatMoney } from "../../api.js";
+
+const REPASSE_STATUS_LABEL = {
+  pendente: { texto: "Pendente", classe: "text-accent-dark" },
+  processando: { texto: "Processando", classe: "text-accent-dark" },
+  liberado: { texto: "Liberado", classe: "text-secondary font-semibold" },
+  falhou: { texto: "Falhou", classe: "text-danger font-semibold" },
+  retido_disputa: { texto: "Retido (disputa)", classe: "text-danger font-semibold" },
+};
 
 export default function AdminDamagesPage() {
   const [locacoes, setLocacoes] = useState([]);
   const [repasses, setRepasses] = useState([]);
+  const [saldo, setSaldo] = useState(null);
+  const [liberando, setLiberando] = useState(null);
 
   function recarregar() {
     apiJson("/locacoes/admin/relatorio").then(setLocacoes).catch(() => {});
     apiJson("/locacoes/admin/repasses").then(setRepasses).catch(() => {});
+    apiJson("/locacoes/admin/repasses/saldo").then(setSaldo).catch(() => {});
   }
 
   useEffect(recarregar, []);
@@ -18,8 +30,15 @@ export default function AdminDamagesPage() {
   }
 
   async function liberarRepasse(id) {
-    await apiJson(`/locacoes/admin/repasses/${id}/liberar`, { method: "POST" });
-    recarregar();
+    setLiberando(id);
+    try {
+      await apiJson(`/locacoes/admin/repasses/${id}/liberar`, { method: "POST" });
+    } catch {
+      /* erro já fica registrado no repasse — só recarrega pra mostrar */
+    } finally {
+      setLiberando(null);
+      recarregar();
+    }
   }
 
   const danosPendentes = locacoes.filter((l) => l.danoStatus === "reportado");
@@ -100,25 +119,53 @@ export default function AdminDamagesPage() {
 
       <div>
         <h2 className="text-lg font-bold text-ink mb-4">Repasses aos fornecedores</h2>
+        {saldo?.disponivel && (
+          <p className="text-sm text-ink-muted mb-3">
+            Saldo disponível na Transfeera: <span className="font-semibold text-ink">{formatMoney(saldo.saldo)}</span>
+          </p>
+        )}
         {repasses.length === 0 ? (
           <p className="text-ink-muted text-sm">Nenhum repasse ainda.</p>
         ) : (
           <div className="space-y-2">
-            {repasses.map((r) => (
-              <div key={r.id} className="flex items-center justify-between bg-surface border border-border rounded-lg p-3 text-sm">
-                <span>
-                  {r.vendedorNome} — pedido #{r.pedidoId}
-                </span>
-                <span className="font-semibold">{formatMoney(r.valor)}</span>
-                {r.status === "pendente" ? (
-                  <button onClick={() => liberarRepasse(r.id)} className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-secondary text-white">
-                    Liberar
-                  </button>
-                ) : (
-                  <span className="text-secondary font-semibold">Liberado</span>
-                )}
-              </div>
-            ))}
+            {repasses.map((r) => {
+              const statusInfo = REPASSE_STATUS_LABEL[r.status] || REPASSE_STATUS_LABEL.pendente;
+              const podeLiberar = r.status === "pendente" || r.status === "falhou";
+              return (
+                <div key={r.id} className="bg-surface border border-border rounded-lg p-3 text-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate">
+                        {r.vendedorNome} — pedido #{r.pedidoId}
+                      </p>
+                      <p className="text-xs text-ink-muted truncate">
+                        {r.chavePixTipo ? `${r.chavePixTipo}: ` : ""}
+                        {r.chavePix || "sem chave PIX cadastrada"}
+                      </p>
+                    </div>
+                    <span className="font-semibold shrink-0">{formatMoney(r.valor)}</span>
+                    <div className="shrink-0 flex flex-col items-end gap-1">
+                      <span className={statusInfo.classe}>{statusInfo.texto}</span>
+                      {podeLiberar && (
+                        <button
+                          onClick={() => liberarRepasse(r.id)}
+                          disabled={liberando === r.id}
+                          className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-secondary text-white disabled:opacity-50"
+                        >
+                          {liberando === r.id ? "Enviando..." : r.status === "falhou" ? "Tentar de novo" : "Liberar"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {r.status === "falhou" && r.erro && (
+                    <p className="flex items-start gap-1.5 text-xs text-danger mt-2">
+                      <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+                      {r.erro}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
