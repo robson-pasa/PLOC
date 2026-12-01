@@ -46,3 +46,30 @@ aprova nada).
 
 Estorno: `estornar()` devolve o pagamento pela API; pagamento estornado ou
 contestado (chargeback) no Mercado Pago passa a "estornado" no PLOC.
+
+### Repasse aos fornecedores: Transfeera
+
+O admin clica em **Liberar** e o PLOC manda um PIX pra chave do fornecedor
+pela Transfeera. O repasse fica "processando" até a Transfeera confirmar:
+**FINALIZADO** -> "liberado"; **DEVOLVIDO/FALHA** -> "falhou", com o motivo
+(ex: "Chave PIX não encontrada") e o botão "Tentar de novo". A confirmação
+chega pelo aviso automático (webhook) e, de reserva, por reconsulta a cada
+10 minutos e ao abrir a lista de repasses.
+
+**O dinheiro sai do saldo da conta Transfeera** — o que os clientes pagam cai
+no Mercado Pago, então é preciso transferir do Mercado Pago pra conta
+Transfeera (PIX/TED pros dados da conta mostrados no painel da Transfeera)
+antes de liberar os repasses. O saldo aparece no admin.
+
+1. Abra a conta PJ na Transfeera (app.transfeera.com) e conclua o cadastro.
+2. **Teste primeiro no sandbox** (app-sandbox.transfeera.com): pegue as
+   credenciais de API (Client ID e Client Secret) do sandbox.
+3. Na Railway: `PAYOUT_PROVIDER=transfeera`, `TRANSFEERA_CLIENT_ID`,
+   `TRANSFEERA_CLIENT_SECRET`, `TRANSFEERA_SANDBOX=true`.
+4. No admin (Danos e repasses), clique em **"Cadastrar aviso automático
+   (webhook) da Transfeera"** e copie a assinatura secreta pra
+   `TRANSFEERA_WEBHOOK_SECRET` (ela aparece uma vez só).
+5. Teste um repasse. No sandbox, as chaves `chave.pix15@transfeera.com` e
+   `chave.pix25@transfeera.com` simulam falha; qualquer outra, sucesso.
+6. Pra produção: credenciais de produção, `TRANSFEERA_SANDBOX=false`, e
+   repita o passo 4 (o webhook do sandbox não vale em produção).

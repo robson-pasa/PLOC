@@ -85,7 +85,60 @@ export async function criarTransferenciaPix({ valorCentavos, pixKey, pixKeyType,
   return { providerTransferId: String(transferencia.id), status: "processando" };
 }
 
+// GET /statement/balance devolve { value, waiting_value } (docs.transfeera.dev).
 export async function consultarSaldoTransfeera() {
   const data = await chamarTransfeera("/statement/balance");
-  return { saldoCentavos: Math.round((data.balance ?? data.available_balance ?? 0) * 100) };
+  return { saldoCentavos: Math.round(Number(data.value ?? 0) * 100) };
+}
+
+// Status da transferência na Transfeera (docs: "Status da transferência"):
+// CRIADA / RECEBIDO = em andamento; FINALIZADO = pago com sucesso;
+// FALHA (vai logo pra DEVOLVIDO) / DEVOLVIDO = não pago, valor volta pro
+// saldo. TRANSFERIDO é um status antigo de sucesso (deprecated).
+export function statusDoRepasse(statusTransfeera) {
+  const s = String(statusTransfeera || "").toUpperCase();
+  if (s === "FINALIZADO" || s === "TRANSFERIDO") return "liberado";
+  if (s === "DEVOLVIDO" || s === "FALHA") return "falhou";
+  return "processando";
+}
+
+export async function consultarTransferencia(transferId) {
+  const data = await chamarTransfeera(`/transfer/${encodeURIComponent(transferId)}`);
+  return {
+    statusTransfeera: data.status,
+    status: statusDoRepasse(data.status),
+    motivo: data.error?.message || data.status_description || null,
+    comprovanteUrl: data.bank_receipt_url || null,
+  };
+}
+
+// Cadastra o webhook de transferências. A Transfeera devolve o
+// `signature_secret` SÓ nessa resposta — ele vai na variável
+// TRANSFEERA_WEBHOOK_SECRET.
+export async function registrarWebhook(url) {
+  const data = await chamarTransfeera("/webhook", {
+    method: "POST",
+    body: JSON.stringify({ url, object_types: ["Transfer"] }),
+  });
+  return { id: data.id, signatureSecret: data.signature_secret };
+}
+
+// Header "Transfeera-Signature: t=<timestamp>,v1=<hmac>", hmac SHA-256 (hex)
+// de `${t}.${corpoCruDaRequisicao}` com o signature_secret. Só aceita v1.
+// Sem TRANSFEERA_WEBHOOK_SECRET configurada devolve true — o webhook é
+// seguro mesmo assim porque o status é sempre reconsultado na API.
+export function assinaturaWebhookValida(corpoCru, cabecalho) {
+  const segredo = process.env.TRANSFEERA_WEBHOOK_SECRET;
+  if (!segredo) return true;
+  const partes = Object.fromEntries(
+    String(cabecalho || "")
+      .split(",")
+      .map((p) => p.trim().split("="))
+      .filter((p) => p.length === 2)
+  );
+  if (!partes.t || !partes.v1 || typeof corpoCru !== "string") return false;
+  const esperado = crypto.createHmac("sha256", segredo).update(`${partes.t}.${corpoCru}`).digest("hex");
+  const a = Buffer.from(esperado);
+  const b = Buffer.from(partes.v1);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }

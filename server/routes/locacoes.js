@@ -5,7 +5,13 @@ import { requireCliente, requireVendedor, requireAdmin } from "../auth.js";
 import { salvarArquivo } from "../storage/index.js";
 import * as pagamento from "../providers/pagamento.js";
 import { aplicarStatusPagamento } from "../pagamentoStatus.js";
-import { criarTransferenciaPix, consultarSaldoTransfeera } from "../providers/transfeera.js";
+import {
+  criarTransferenciaPix,
+  consultarSaldoTransfeera,
+  consultarTransferencia,
+  registrarWebhook,
+  assinaturaWebhookValida,
+} from "../providers/transfeera.js";
 
 const PAYOUT_PROVIDER = process.env.PAYOUT_PROVIDER || "simulado";
 
@@ -413,7 +419,90 @@ router.post("/admin/danos/:id/aprovar", requireAdmin, async (req, res) => {
   res.json({ id: rows[0].id, danoStatus: "aprovado_admin" });
 });
 
+// ---------------------------------------------------------------------------
+// Acompanhamento dos repasses enviados pela Transfeera: depois de criada, a
+// transferência fica "processando" até a Transfeera dizer FINALIZADO
+// (-> liberado) ou DEVOLVIDO/FALHA (-> falhou, com o motivo, pra corrigir a
+// chave PIX e tentar de novo). Chega pelo webhook e, de reserva, por
+// reconsulta periódica e ao abrir a lista de repasses no admin.
+async function atualizarRepasseTransfeera(repasse) {
+  if (!repasse.provider_transfer_id) return null;
+  const t = await consultarTransferencia(repasse.provider_transfer_id);
+  if (t.status === "liberado") {
+    await pool.query(
+      `UPDATE repasses SET status = 'liberado', liberado_em = $2, erro = NULL WHERE id = $1 AND status = 'processando'`,
+      [repasse.id, Date.now()]
+    );
+  } else if (t.status === "falhou") {
+    await pool.query(`UPDATE repasses SET status = 'falhou', erro = $2 WHERE id = $1 AND status = 'processando'`, [
+      repasse.id,
+      `Transfeera: ${t.motivo || "transferência devolvida"}`,
+    ]);
+  }
+  return t;
+}
+
+async function atualizarRepassesProcessando(limite = 30) {
+  if (PAYOUT_PROVIDER !== "transfeera") return;
+  const { rows } = await pool.query(
+    `SELECT id, provider_transfer_id FROM repasses WHERE status = 'processando' AND provider_transfer_id IS NOT NULL
+     ORDER BY created_at LIMIT $1`,
+    [limite]
+  );
+  for (const r of rows) {
+    try {
+      await atualizarRepasseTransfeera(r);
+    } catch (err) {
+      console.error(`Falha ao consultar repasse ${r.id} na Transfeera:`, err.message);
+    }
+  }
+}
+
+// Reserva pro caso de o webhook não chegar: reconsulta a cada 10 minutos.
+export function iniciarAcompanhamentoDeRepasses() {
+  if (PAYOUT_PROVIDER !== "transfeera") return;
+  setInterval(() => atualizarRepassesProcessando().catch(() => {}), 10 * 60 * 1000);
+}
+
+// Webhook da Transfeera (object_type "Transfer"). Não confia no conteúdo:
+// usa só o id da transferência e reconsulta o status na API.
+router.post("/webhook/transfeera", async (req, res) => {
+  if (!assinaturaWebhookValida(req.rawBody, req.get("Transfeera-Signature"))) {
+    console.warn("Webhook da Transfeera com assinatura inválida — ignorado.");
+    return res.status(401).end();
+  }
+  res.status(200).end(); // responde logo (a Transfeera só tenta de novo 2 vezes)
+  try {
+    const transferId = req.body?.object === "Transfer" ? req.body?.data?.id : null;
+    if (!transferId) return;
+    const { rows } = await pool.query(
+      `SELECT id, provider_transfer_id FROM repasses WHERE provider_transfer_id = $1 AND status = 'processando'`,
+      [String(transferId)]
+    );
+    if (rows[0]) await atualizarRepasseTransfeera(rows[0]);
+  } catch (err) {
+    console.error("Falha ao processar webhook da Transfeera:", err.message);
+  }
+});
+
+// Cadastra o webhook na Transfeera apontando pra este servidor. A
+// Transfeera devolve a assinatura secreta só agora — o admin copia pra
+// variável TRANSFEERA_WEBHOOK_SECRET.
+router.post("/admin/repasses/webhook/registrar", requireAdmin, async (req, res) => {
+  if (PAYOUT_PROVIDER !== "transfeera") {
+    return res.status(400).json({ error: "Repasse automático não está ligado (PAYOUT_PROVIDER=transfeera)." });
+  }
+  try {
+    const url = `https://${req.get("host")}/api/locacoes/webhook/transfeera`;
+    const { id, signatureSecret } = await registrarWebhook(url);
+    res.json({ id, url, signatureSecret });
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message || "Não foi possível cadastrar o webhook." });
+  }
+});
+
 router.get("/admin/repasses", requireAdmin, async (req, res) => {
+  await atualizarRepassesProcessando(10).catch(() => {});
   const { rows } = await pool.query(
     `SELECT r.id, r.vendedor_id, v.nome_fantasia AS vendedor_nome, v.chave_pix, v.chave_pix_tipo,
             r.pedido_id, r.valor, r.status, r.liberado_em, r.created_at, r.erro
@@ -448,7 +537,7 @@ router.get("/admin/repasses/saldo", requireAdmin, async (req, res) => {
 
 router.post("/admin/repasses/:id/liberar", requireAdmin, async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT r.id, r.valor, r.vendedor_id, v.chave_pix, v.chave_pix_tipo, v.cpf_cnpj
+    `SELECT r.id, r.valor, r.vendedor_id, r.provider_transfer_id, v.chave_pix, v.chave_pix_tipo, v.cpf_cnpj
      FROM repasses r JOIN vendedores v ON v.id = r.vendedor_id
      WHERE r.id = $1 AND r.status IN ('pendente','falhou')`,
     [req.params.id]
@@ -471,7 +560,9 @@ router.post("/admin/repasses/:id/liberar", requireAdmin, async (req, res) => {
       pixKeyType: repasse.chave_pix_tipo,
       cpfCnpjTitular: repasse.cpf_cnpj,
       descricao: `Repasse PLOC — pedido/repasse #${repasse.id}`,
-      idempotencyKey: `repasse-${repasse.id}`,
+      // Mesma chave em cliques repetidos (evita PIX duplicado); chave nova
+      // ao tentar de novo depois de uma falha (a anterior já foi usada).
+      idempotencyKey: `repasse-${repasse.id}-${repasse.provider_transfer_id || "1"}`,
     });
     await pool.query(
       `UPDATE repasses SET status = 'processando', provider_transfer_id = $2, chave_pix_snapshot = $3, chave_pix_tipo_snapshot = $4, erro = NULL WHERE id = $1`,

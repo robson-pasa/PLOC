@@ -9,7 +9,7 @@ import produtosRoutes from "./routes/produtos.js";
 import vendedoresRoutes from "./routes/vendedores.js";
 import freteRoutes from "./routes/frete.js";
 import checkoutRoutes from "./routes/checkout.js";
-import locacoesRoutes from "./routes/locacoes.js";
+import locacoesRoutes, { iniciarAcompanhamentoDeRepasses } from "./routes/locacoes.js";
 import adminConfigRoutes from "./routes/admin-config.js";
 import uploadsRoutes from "./routes/uploads.js";
 
@@ -22,7 +22,15 @@ process.on("unhandledRejection", (err) => {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 
-app.use(express.json());
+// Guarda o corpo cru da requisição: a assinatura do webhook da Transfeera é
+// calculada sobre o texto exato recebido (não sobre o JSON reserializado).
+app.use(
+  express.json({
+    verify: (req, res, buf) => {
+      req.rawBody = buf.toString("utf8");
+    },
+  })
+);
 
 app.use("/api/auth", authRoutes);
 app.use("/api/categorias", categoriasRoutes);
@@ -47,6 +55,7 @@ initDb()
     app.listen(PORT, () => {
       console.log(`Servidor rodando na porta ${PORT}`);
     });
+    iniciarAcompanhamentoDeRepasses();
   })
   .catch((err) => {
     console.error("Falha ao inicializar o banco de dados:", err);

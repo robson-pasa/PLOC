@@ -15,6 +15,23 @@ export default function AdminDamagesPage() {
   const [repasses, setRepasses] = useState([]);
   const [saldo, setSaldo] = useState(null);
   const [liberando, setLiberando] = useState(null);
+  const [webhook, setWebhook] = useState(null); // { url, signatureSecret } | { erro }
+  const [registrandoWebhook, setRegistrandoWebhook] = useState(false);
+
+  // Cadastra na Transfeera o aviso automático de transferência concluída.
+  // A assinatura secreta só aparece agora — vai na variável
+  // TRANSFEERA_WEBHOOK_SECRET da Railway.
+  async function registrarWebhook() {
+    if (!window.confirm("Cadastrar na Transfeera o aviso automático de transferência concluída? Faça isso uma vez só.")) return;
+    setRegistrandoWebhook(true);
+    try {
+      setWebhook(await apiJson("/locacoes/admin/repasses/webhook/registrar", { method: "POST" }));
+    } catch (err) {
+      setWebhook({ erro: err.message || "Não foi possível cadastrar." });
+    } finally {
+      setRegistrandoWebhook(false);
+    }
+  }
 
   function recarregar() {
     apiJson("/locacoes/admin/relatorio").then(setLocacoes).catch(() => {});
@@ -120,9 +137,29 @@ export default function AdminDamagesPage() {
       <div>
         <h2 className="text-lg font-bold text-ink mb-4">Repasses aos fornecedores</h2>
         {saldo?.disponivel && (
-          <p className="text-sm text-ink-muted mb-3">
-            Saldo disponível na Transfeera: <span className="font-semibold text-ink">{formatMoney(saldo.saldo)}</span>
-          </p>
+          <div className="mb-3 text-sm text-ink-muted space-y-2">
+            <p>
+              Saldo disponível na Transfeera: <span className="font-semibold text-ink">{formatMoney(saldo.saldo)}</span>
+            </p>
+            <button
+              type="button"
+              onClick={registrarWebhook}
+              disabled={registrandoWebhook}
+              className="text-xs underline text-ink-muted hover:text-ink disabled:opacity-50"
+            >
+              {registrandoWebhook ? "Cadastrando..." : "Cadastrar aviso automático (webhook) da Transfeera"}
+            </button>
+            {webhook?.erro && <p className="text-danger text-xs">{webhook.erro}</p>}
+            {webhook?.signatureSecret && (
+              <div className="text-xs bg-brand-light rounded-lg p-3 space-y-1 break-all">
+                <p>✔ Aviso cadastrado para {webhook.url}</p>
+                <p>
+                  Copie agora (aparece só esta vez) e cadastre na Railway como <b>TRANSFEERA_WEBHOOK_SECRET</b>:
+                </p>
+                <code className="block font-mono text-ink">{webhook.signatureSecret}</code>
+              </div>
+            )}
+          </div>
         )}
         {repasses.length === 0 ? (
           <p className="text-ink-muted text-sm">Nenhum repasse ainda.</p>
