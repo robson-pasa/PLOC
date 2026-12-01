@@ -5,6 +5,7 @@ import { calcularFrete, geocodificarEndereco, distanciaExcedeRaio } from "../fre
 import { montarContratoTexto } from "../contrato.js";
 import * as pagamento from "../providers/pagamento.js";
 import { aplicarStatusPagamento, buscarPagamentoPorProviderPaymentId } from "../pagamentoStatus.js";
+import { webhookAssinadoCorretamente } from "../providers/mercadopago.js";
 
 const RESERVA_TTL_MS = 15 * 60 * 1000;
 
@@ -339,6 +340,15 @@ router.post("/webhook/mercadopago", async (req, res) => {
   try {
     const paymentId = req.body?.data?.id || req.query?.["data.id"];
     if (!paymentId) return res.status(200).end();
+    const assinaturaOk = webhookAssinadoCorretamente({
+      assinatura: req.get("x-signature"),
+      requestId: req.get("x-request-id"),
+      dataId: req.query?.["data.id"] || paymentId,
+    });
+    if (!assinaturaOk) {
+      console.warn("Webhook do Mercado Pago com assinatura inválida — ignorado (pagamento", paymentId + ").");
+      return res.status(401).end();
+    }
 
     const consulta = await pagamento.consultarStatus(paymentId);
     const registro = await buscarPagamentoPorProviderPaymentId(paymentId);

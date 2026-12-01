@@ -11,6 +11,9 @@ export async function aplicarStatusPagamento(pagamentoId, novoStatus) {
   if (!rows.length) return null;
   const pagamento = rows[0];
   if (pagamento.status === novoStatus) return pagamento;
+  // Pagamento já aprovado nunca volta a "pendente"/"recusado" (ex: reconsulta
+  // atrasada); só pode virar "estornado" (devolvido ou contestado no cartão).
+  if (pagamento.status === "aprovado" && novoStatus !== "estornado") return pagamento;
 
   const now = Date.now();
   await pool.query(`UPDATE pagamentos SET status = $2, updated_at = $3 WHERE id = $1`, [pagamentoId, novoStatus, now]);

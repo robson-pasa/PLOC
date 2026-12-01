@@ -65,7 +65,36 @@ function mensagemErroMp(data) {
 function mapearStatus(statusMp) {
   if (statusMp === "approved") return "aprovado";
   if (statusMp === "rejected" || statusMp === "cancelled") return "recusado";
-  return "pendente";
+  // Devolvido (estorno feito por nós ou pelo painel) ou contestado pelo cliente no cartão.
+  if (statusMp === "refunded" || statusMp === "charged_back") return "estornado";
+  return "pendente"; // pending, in_process, authorized, in_mediation
+}
+
+// Confere a assinatura do webhook (header x-signature), quando
+// MERCADOPAGO_WEBHOOK_SECRET estiver configurada — é a "assinatura secreta"
+// mostrada em Suas integrações > Webhooks no painel do Mercado Pago.
+// Formato documentado pelo MP: x-signature = "ts=...,v1=<hmac>", e o hmac
+// (SHA-256, em hex) é sobre "id:<data.id>;request-id:<x-request-id>;ts:<ts>;".
+// Sem a variável configurada, devolve true (o webhook já é seguro porque
+// sempre reconsulta o pagamento no MP antes de mudar o status).
+export function webhookAssinadoCorretamente({ assinatura, requestId, dataId }) {
+  const segredo = process.env.MERCADOPAGO_WEBHOOK_SECRET;
+  if (!segredo) return true;
+  const partes = Object.fromEntries(
+    String(assinatura || "")
+      .split(",")
+      .map((p) => p.trim().split("="))
+      .filter((p) => p.length === 2)
+  );
+  if (!partes.ts || !partes.v1) return false;
+  let manifesto = "";
+  if (dataId) manifesto += `id:${String(dataId).toLowerCase()};`;
+  if (requestId) manifesto += `request-id:${requestId};`;
+  manifesto += `ts:${partes.ts};`;
+  const esperado = crypto.createHmac("sha256", segredo).update(manifesto).digest("hex");
+  const a = Buffer.from(esperado);
+  const b = Buffer.from(String(partes.v1));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 export async function criarCobrancaPix({ pedidoId, valorCentavos, descricao, clienteEmail, clienteNomeCompleto, clienteCpf }) {
