@@ -1,8 +1,8 @@
 import { Router } from "express";
 import { pool } from "../db.js";
-import { requireCliente } from "../auth.js";
+import { requireCliente, usuarioOpcional } from "../auth.js";
 import { calcularFrete, geocodificarEndereco, distanciaExcedeRaio } from "../frete.js";
-import { montarContratoTexto } from "../contrato.js";
+import { montarContratoDoItem, SQL_PRODUTO_CONTRATO } from "../contrato.js";
 import * as pagamento from "../providers/pagamento.js";
 import { aplicarStatusPagamento, buscarPagamentoPorProviderPaymentId } from "../pagamentoStatus.js";
 import { webhookAssinadoCorretamente } from "../providers/mercadopago.js";
@@ -29,6 +29,8 @@ router.post("/", requireCliente, async (req, res) => {
     clienteNomeCompleto,
     clienteCpf,
     clienteEmail,
+    clienteRg,
+    clienteEndereco,
     contratoAceito, // { [produtoId]: true }
     formaPagamento,
     dadosCartao,
@@ -41,7 +43,10 @@ router.post("/", requireCliente, async (req, res) => {
     return res.status(400).json({ error: "Escolha as opções de retirada/entrega e devolução." });
   }
   if (!clienteNomeCompleto || !clienteCpf) {
-    return res.status(400).json({ error: "Preencha nome completo e CPF para o contrato." });
+    return res.status(400).json({ error: "Preencha nome completo e CPF/CNPJ para o contrato." });
+  }
+  if (!clienteEndereco || !String(clienteEndereco).trim()) {
+    return res.status(400).json({ error: "Preencha seu endereço para o contrato." });
   }
   if (!itens.every((i) => contratoAceito?.[i.produtoId])) {
     return res.status(400).json({ error: "É preciso aceitar o contrato de cada produto do carrinho." });
@@ -73,8 +78,9 @@ router.post("/", requireCliente, async (req, res) => {
     const { rows: produtoRows } = await client.query(
       `SELECT p.*, v.status AS vendedor_status, v.endereco_lat AS vendedor_lat, v.endereco_lng AS vendedor_lng,
               v.raio_entrega_km AS vendedor_raio_entrega_km,
-              v.nome_fantasia AS vendedor_nome_fantasia, v.cpf_cnpj AS vendedor_cpf_cnpj, v.telefone AS vendedor_telefone
-       FROM produtos p JOIN vendedores v ON v.id = p.vendedor_id
+              v.nome_fantasia AS vendedor_nome_fantasia, v.cpf_cnpj AS vendedor_cpf_cnpj, v.telefone AS vendedor_telefone,
+              v.email AS vendedor_email, v.endereco_retirada AS vendedor_endereco, c.modelo_contrato
+       FROM produtos p JOIN vendedores v ON v.id = p.vendedor_id JOIN categorias c ON c.id = p.categoria_id
        WHERE p.id = ANY($1::int[]) AND p.status = 'publicado' FOR UPDATE OF p`,
       [produtoIds]
     );
@@ -170,8 +176,8 @@ router.post("/", requireCliente, async (req, res) => {
          cliente_id, vendedor_id, status, forma_pagamento, valor_produtos, valor_frete_ida, valor_frete_volta,
          valor_total, comissao_percentual_aplicada, tipo_entrega_ida, tipo_entrega_volta,
          endereco_entrega, endereco_entrega_lat, endereco_entrega_lng, cliente_nome_completo, cliente_cpf,
-         reservado_expira_em, created_at, updated_at
-       ) VALUES ($1,$2,'aguardando_pagamento',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$17)
+         reservado_expira_em, created_at, updated_at, cliente_endereco, cliente_rg, cliente_email
+       ) VALUES ($1,$2,'aguardando_pagamento',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$17,$18,$19,$20)
        RETURNING id`,
       [
         req.user.id,
@@ -191,23 +197,35 @@ router.post("/", requireCliente, async (req, res) => {
         clienteCpf,
         now + RESERVA_TTL_MS,
         now,
+        clienteEndereco.trim(),
+        clienteRg || null,
+        clienteEmail || null,
       ]
     );
     const pedidoId = pedidoRows[0].id;
 
+    const { rows: clienteRows } = await client.query(`SELECT telefone FROM clientes WHERE id = $1`, [req.user.id]);
+    const cliente = {
+      nome: clienteNomeCompleto,
+      documento: clienteCpf,
+      rg: clienteRg || null,
+      endereco: clienteEndereco.trim(),
+      telefone: clienteRows[0]?.telefone,
+      email: clienteEmail || null,
+    };
+
     for (const item of itens) {
       const produto = produtosPorId.get(item.produtoId);
-      const contratoCompleto = montarContratoTexto({
-        vendedor: {
-          nomeFantasia: produto.vendedor_nome_fantasia,
-          cpfCnpj: produto.vendedor_cpf_cnpj,
-          telefone: produto.vendedor_telefone,
-        },
-        produto: { titulo: produto.titulo, contratoTexto: produto.contrato_texto },
-        clienteNomeCompleto,
-        clienteCpf,
+      const contratoCompleto = montarContratoDoItem({
+        produto,
+        quantidade: item.quantidade,
         dias,
-        valorDiariaAplicada: produto.valor_diaria,
+        cliente,
+        tipoEntregaIda,
+        tipoEntregaVolta,
+        enderecoEntrega: enderecoEntrega || null,
+        numero: `${pedidoId}-${item.produtoId}`,
+        aceitoEm: now,
       });
       await client.query(
         `INSERT INTO locacao_itens (
@@ -289,6 +307,53 @@ router.post("/", requireCliente, async (req, res) => {
   } finally {
     client.release();
   }
+});
+
+// Prévia do contrato de cada item, com os dados que o cliente já digitou no
+// checkout — o texto oficial é montado de novo no POST / com os mesmos dados.
+router.post("/contrato-preview", async (req, res) => {
+  const { itens, dias, tipoEntregaIda, tipoEntregaVolta, enderecoEntrega, clienteNomeCompleto, clienteCpf, clienteRg, clienteEndereco, clienteEmail } =
+    req.body || {};
+  if (!Array.isArray(itens) || !itens.length || itens.length > 20) return res.status(400).json({ error: "Informe os itens." });
+  const diasNum = Math.max(1, Math.min(365, Number(dias) || 1));
+
+  const { rows } = await pool.query(
+    `SELECT ${SQL_PRODUTO_CONTRATO}
+     FROM produtos p JOIN vendedores v ON v.id = p.vendedor_id JOIN categorias c ON c.id = p.categoria_id
+     WHERE p.id = ANY($1::int[]) AND p.status = 'publicado'`,
+    [itens.map((i) => Number(i.produtoId))]
+  );
+  const porId = new Map(rows.map((p) => [p.id, p]));
+
+  let telefone = null;
+  const usuario = usuarioOpcional(req);
+  if (usuario?.role === "cliente") {
+    const { rows: c } = await pool.query(`SELECT telefone FROM clientes WHERE id = $1`, [usuario.id]);
+    telefone = c[0]?.telefone || null;
+  }
+
+  const contratos = {};
+  for (const item of itens) {
+    const produto = porId.get(Number(item.produtoId));
+    if (!produto) continue;
+    contratos[item.produtoId] = montarContratoDoItem({
+      produto,
+      quantidade: Math.max(1, Number(item.quantidade) || 1),
+      dias: diasNum,
+      cliente: {
+        nome: clienteNomeCompleto,
+        documento: clienteCpf,
+        rg: clienteRg,
+        endereco: clienteEndereco,
+        telefone,
+        email: clienteEmail,
+      },
+      tipoEntregaIda,
+      tipoEntregaVolta,
+      enderecoEntrega: enderecoEntrega || null,
+    });
+  }
+  res.json({ contratos });
 });
 
 router.post("/pagamentos/:id/simular-aprovacao", requireCliente, async (req, res) => {

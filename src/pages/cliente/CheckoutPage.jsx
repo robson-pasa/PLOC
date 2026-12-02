@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, Clock } from "lucide-react";
-import { apiJson, postJson, formatMoney, setToken, decodeToken, montarContratoPreview, formatarPrevisaoDespacho } from "../../api.js";
+import { apiJson, postJson, formatMoney, setToken, decodeToken, formatarPrevisaoDespacho } from "../../api.js";
 import ContractAcceptBox from "../../components/ContractAcceptBox.jsx";
 import AddressAutocomplete from "../../components/AddressAutocomplete.jsx";
 import OtpInput from "../../components/OtpInput.jsx";
@@ -31,6 +31,9 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
   const [clienteNomeCompleto, setClienteNomeCompleto] = useState("");
   const [clienteCpf, setClienteCpf] = useState("");
   const [clienteEmail, setClienteEmail] = useState("");
+  const [clienteRg, setClienteRg] = useState("");
+  const [clienteEndereco, setClienteEndereco] = useState("");
+  const [contratos, setContratos] = useState({}); // { [produtoId]: texto } — prévia montada pelo servidor
   const [config, setConfig] = useState(null);
   const [tipoEntregaIda, setTipoEntregaIda] = useState("retirada");
   const [tipoEntregaVolta, setTipoEntregaVolta] = useState("cliente_devolve");
@@ -67,6 +70,33 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
   useEffect(() => {
     apiJson("/admin-config/publicas").then(setConfig).catch(() => {});
   }, []);
+
+  // Quem escolhe receber em casa normalmente mora lá — sugere o mesmo endereço no contrato.
+  useEffect(() => {
+    if (endereco?.endereco) setClienteEndereco((atual) => atual || endereco.endereco);
+  }, [endereco]);
+
+  // Prévia do contrato-padrão de cada item com os dados digitados (espera o
+  // cliente parar de digitar). O servidor monta de novo o texto oficial ao pagar.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      postJson("/checkout/contrato-preview", {
+        itens: carrinho.itens.map((i) => ({ produtoId: i.produtoId, quantidade: i.quantidade })),
+        dias,
+        tipoEntregaIda,
+        tipoEntregaVolta,
+        enderecoEntrega: precisaEndereco ? endereco?.endereco : null,
+        clienteNomeCompleto,
+        clienteCpf,
+        clienteRg,
+        clienteEndereco,
+        clienteEmail,
+      })
+        .then((r) => setContratos(r.contratos || {}))
+        .catch(() => {});
+    }, 500);
+    return () => clearTimeout(t);
+  }, [carrinho, dias, tipoEntregaIda, tipoEntregaVolta, precisaEndereco, endereco, clienteNomeCompleto, clienteCpf, clienteRg, clienteEndereco, clienteEmail, auth.role]);
 
   useEffect(() => {
     if (!precisaEndereco || !endereco?.lat) {
@@ -126,6 +156,8 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
 
   function validarAntesDoPagamento() {
     if (!clienteVerificado) return "Confirme seu telefone com o código SMS antes de continuar.";
+    if (!clienteNomeCompleto.trim() || !clienteCpf.trim()) return "Preencha nome completo e CPF/CNPJ para o contrato.";
+    if (!clienteEndereco.trim()) return "Preencha seu endereço para o contrato.";
     if (precisaEndereco && !endereco?.lat) return "Selecione um endereço de entrega da lista de sugestões.";
     if (!todosContratosAceitos) return "Aceite o contrato de todos os produtos do carrinho.";
     return null;
@@ -151,6 +183,8 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
         clienteNomeCompleto,
         clienteCpf,
         clienteEmail: clienteEmail || undefined,
+        clienteRg: clienteRg || undefined,
+        clienteEndereco,
         contratoAceito: aceitos,
         formaPagamento,
         dadosCartao: formaPagamento === "cartao" ? dadosCartao : undefined,
@@ -190,8 +224,21 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
           <input className={inputClass} value={clienteNomeCompleto} onChange={(e) => setClienteNomeCompleto(e.target.value)} />
         </label>
         <label className="block">
-          <span className="block text-sm font-semibold text-ink mb-1">CPF</span>
+          <span className="block text-sm font-semibold text-ink mb-1">CPF ou CNPJ</span>
           <input className={inputClass} value={clienteCpf} onChange={(e) => setClienteCpf(e.target.value)} />
+        </label>
+        <label className="block">
+          <span className="block text-sm font-semibold text-ink mb-1">RG (opcional)</span>
+          <input className={inputClass} value={clienteRg} onChange={(e) => setClienteRg(e.target.value)} />
+        </label>
+        <label className="block">
+          <span className="block text-sm font-semibold text-ink mb-1">Seu endereço (vai no contrato)</span>
+          <input
+            className={inputClass}
+            placeholder="Rua, número, bairro, cidade/UF"
+            value={clienteEndereco}
+            onChange={(e) => setClienteEndereco(e.target.value)}
+          />
         </label>
         <label className="block">
           <span className="block text-sm font-semibold text-ink mb-1">E-mail (opcional, pro recibo do pagamento)</span>
@@ -257,19 +304,7 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
         <p className="text-sm font-semibold text-ink-muted">Contrato de cada produto</p>
         {carrinho.itens.map((item) => {
           const produto = produtos[item.produtoId];
-          const contratoTexto = produto
-            ? montarContratoPreview({
-                vendedorNome: produto.vendedorNome,
-                vendedorCpfCnpj: produto.vendedorCpfCnpj,
-                vendedorTelefone: produto.vendedorTelefone,
-                produtoTitulo: produto.titulo,
-                contratoTexto: produto.contratoTexto,
-                clienteNomeCompleto,
-                clienteCpf,
-                dias,
-                valorDiaria: item.valorDiaria,
-              })
-            : "Carregando contrato...";
+          const contratoTexto = contratos[item.produtoId] || "Carregando contrato...";
           const previsaoDespacho = produto ? formatarPrevisaoDespacho(produto.vendedorHorarioFuncionamento) : null;
           return (
             <div key={item.produtoId}>

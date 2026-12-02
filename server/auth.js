@@ -27,6 +27,19 @@ export function requireAuth(req, res, next) {
   }
 }
 
+// Usuário do token, se vier um válido; rotas públicas que só mostram algo a
+// mais pra quem está logado.
+export function usuarioOpcional(req) {
+  const header = req.headers.authorization || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  if (!token) return null;
+  try {
+    return jwt.verify(token, secret());
+  } catch {
+    return null;
+  }
+}
+
 export function requireAdmin(req, res, next) {
   requireAuth(req, res, () => {
     if (req.user.role !== "admin") return res.status(403).json({ error: "Acesso restrito ao administrador" });

@@ -29,6 +29,8 @@ const EMPTY = {
   aceitaEntrega: true,
   enderecoRetiradaOverride: "",
   contratoTexto: "",
+  valorReposicao: "",
+  condicoesAdicionais: "",
 };
 
 export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
@@ -75,6 +77,8 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
         aceitaEntrega: p.aceitaEntrega,
         enderecoRetiradaOverride: p.enderecoRetiradaOverride,
         contratoTexto: p.contratoTexto,
+        valorReposicao: p.valorReposicao ?? "",
+        condicoesAdicionais: p.condicoesAdicionais || "",
       });
       setEndereco(
         p.enderecoRetiradaOverride
@@ -234,6 +238,8 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
   }
 
   const totalFotos = fotos.length;
+  const categoriaAtual = categorias.find((c) => String(c.id) === String(form.categoriaId));
+  const temContratoPadrao = categoriaAtual && categoriaAtual.modeloContrato && categoriaAtual.modeloContrato !== "nenhum";
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-8 pb-16">
@@ -287,6 +293,7 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
           {gerandoDescricao ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
           Gerar nome e descrição
         </button>
+        {!temContratoPadrao && (
         <button
           type="button"
           onClick={gerarContrato}
@@ -296,6 +303,7 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
           {gerandoContrato ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
           Gerar contrato
         </button>
+        )}
       </div>
 
       <h2 className="text-lg font-bold text-ink mb-2">3. Revise e complete</h2>
@@ -384,9 +392,42 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
           onChange={setRaioEntregaKmOverride}
           label="Raio de entrega deste produto (opcional — deixe em branco pra usar o padrão do seu cadastro)"
         />
-        <Field label="Contrato de locação deste produto">
-          <textarea rows={5} className={inputClass} value={form.contratoTexto} onChange={(e) => update("contratoTexto", e.target.value)} />
+        <Field label="Valor de reposição por unidade (R$) — opcional">
+          <input
+            type="number"
+            step="0.01"
+            className={inputClass}
+            value={form.valorReposicao}
+            onChange={(e) => update("valorReposicao", e.target.value)}
+            placeholder="Quanto custa comprar um igual hoje"
+          />
         </Field>
+        <p className="text-xs text-ink-muted -mt-2">
+          Vai no contrato como valor cobrado em caso de perda, furto ou destruição. Use um valor honesto — valor acima
+          do real pode ser reduzido pelo juiz.
+        </p>
+        {temContratoPadrao ? (
+          <>
+            <p className="text-sm text-ink bg-brand-light rounded-lg p-3">
+              Este produto usa o <b>contrato-padrão de locação da categoria {categoriaAtual.nome}</b>, já preenchido com
+              os seus dados e os do cliente na hora da locação. Se quiser, acrescente abaixo condições específicas deste
+              produto.
+            </p>
+            <Field label="Condições adicionais deste produto (opcional)">
+              <textarea
+                rows={4}
+                className={inputClass}
+                value={form.condicoesAdicionais}
+                onChange={(e) => update("condicoesAdicionais", e.target.value)}
+                placeholder="Ex.: acompanha 2 baterias; voltagem 220V; peso máximo 80 kg por pessoa"
+              />
+            </Field>
+          </>
+        ) : (
+          <Field label="Contrato de locação deste produto">
+            <textarea rows={5} className={inputClass} value={form.contratoTexto} onChange={(e) => update("contratoTexto", e.target.value)} />
+          </Field>
+        )}
 
         {erro && <p className="text-sm text-danger">{erro}</p>}
 

@@ -115,27 +115,6 @@ export function formatarPrevisaoDespacho(horarioFuncionamento, agora = new Date(
   return `Despacho ${quando} (${dataFmt}), das ${previsao.inicio} às ${previsao.fim}`;
 }
 
-// Espelha server/contrato.js — só pra pré-visualização antes do checkout.
-// O servidor sempre monta a versão oficial de novo na hora de gravar.
-export function montarContratoPreview({ vendedorNome, vendedorCpfCnpj, vendedorTelefone, produtoTitulo, contratoTexto, clienteNomeCompleto, clienteCpf, dias, valorDiaria }) {
-  const cabecalho = `CONTRATO DE LOCAÇÃO
-
-LOCADOR (Fornecedor): ${vendedorNome || "—"}
-CPF/CNPJ: ${vendedorCpfCnpj || "—"}
-Telefone: ${vendedorTelefone || "—"}
-
-LOCATÁRIO (Cliente): ${clienteNomeCompleto || "(preencha seu nome acima)"}
-CPF: ${clienteCpf || "(preencha seu CPF acima)"}
-
-PRODUTO: ${produtoTitulo}
-PERÍODO: ${dias} dia${dias > 1 ? "s" : ""}
-VALOR DA DIÁRIA APLICADA: ${formatMoney(valorDiaria)}
-
-TERMOS E CONDIÇÕES:`;
-  const corpo = (contratoTexto || "").trim();
-  return corpo ? `${cabecalho}\n${corpo}` : cabecalho;
-}
-
 // Espelha server/contrato.js's montarContratoPlataforma — só pra pré-visualização antes do cadastro.
 // O servidor sempre monta a versão oficial de novo na hora de gravar.
 export function montarContratoPlataformaPreview({ nomeFantasia, cpfCnpj, telefone, email, comissaoPercentual, plataforma }) {

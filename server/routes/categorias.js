@@ -1,19 +1,29 @@
 import { Router } from "express";
 import { pool } from "../db.js";
 import { requireAdmin } from "../auth.js";
+import { MODELOS_CONTRATO, modeloPadraoDaCategoria } from "../contratosModelo.js";
 
 const router = Router();
 
+function rowToCategoria(r) {
+  return { id: r.id, nome: r.nome, ativo: r.ativo, ordem: r.ordem, modeloContrato: r.modelo_contrato || "nenhum" };
+}
+
 router.get("/", async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT id, nome, ordem FROM categorias WHERE ativo = true ORDER BY ordem, nome`
+    `SELECT id, nome, ordem, modelo_contrato FROM categorias WHERE ativo = true ORDER BY ordem, nome`
   );
-  res.json(rows);
+  res.json(rows.map((r) => ({ id: r.id, nome: r.nome, ordem: r.ordem, modeloContrato: r.modelo_contrato || "nenhum" })));
+});
+
+// Contratos-padrão disponíveis pra ligar a uma categoria.
+router.get("/modelos-contrato", (req, res) => {
+  res.json([...Object.entries(MODELOS_CONTRATO).map(([id, nome]) => ({ id, nome })), { id: "nenhum", nome: "Nenhum (só o contrato do fornecedor)" }]);
 });
 
 router.get("/admin", requireAdmin, async (req, res) => {
-  const { rows } = await pool.query(`SELECT id, nome, ativo, ordem FROM categorias ORDER BY ordem, nome`);
-  res.json(rows);
+  const { rows } = await pool.query(`SELECT id, nome, ativo, ordem, modelo_contrato FROM categorias ORDER BY ordem, nome`);
+  res.json(rows.map(rowToCategoria));
 });
 
 router.post("/", requireAdmin, async (req, res) => {
@@ -21,10 +31,10 @@ router.post("/", requireAdmin, async (req, res) => {
   if (!nome || !nome.trim()) return res.status(400).json({ error: "Informe o nome da categoria." });
   try {
     const { rows } = await pool.query(
-      `INSERT INTO categorias (nome, ordem) VALUES ($1, $2) RETURNING id, nome, ativo, ordem`,
-      [nome.trim(), ordem || 0]
+      `INSERT INTO categorias (nome, ordem, modelo_contrato) VALUES ($1, $2, $3) RETURNING id, nome, ativo, ordem, modelo_contrato`,
+      [nome.trim(), ordem || 0, modeloPadraoDaCategoria(nome)]
     );
-    res.status(201).json(rows[0]);
+    res.status(201).json(rowToCategoria(rows[0]));
   } catch (err) {
     if (err.code === "23505") return res.status(409).json({ error: "Já existe uma categoria com esse nome." });
     throw err;
@@ -32,9 +42,16 @@ router.post("/", requireAdmin, async (req, res) => {
 });
 
 router.patch("/:id", requireAdmin, async (req, res) => {
-  const { nome, ativo, ordem } = req.body || {};
+  const { nome, ativo, ordem, modeloContrato } = req.body || {};
   const sets = [];
   const params = [];
+  if (modeloContrato !== undefined) {
+    if (modeloContrato !== "nenhum" && !MODELOS_CONTRATO[modeloContrato]) {
+      return res.status(400).json({ error: "Modelo de contrato inválido." });
+    }
+    params.push(modeloContrato);
+    sets.push(`modelo_contrato = $${params.length}`);
+  }
   if (nome !== undefined) {
     params.push(nome);
     sets.push(`nome = $${params.length}`);
@@ -50,11 +67,11 @@ router.patch("/:id", requireAdmin, async (req, res) => {
   if (!sets.length) return res.status(400).json({ error: "Nenhum campo para atualizar." });
   params.push(req.params.id);
   const { rows } = await pool.query(
-    `UPDATE categorias SET ${sets.join(", ")} WHERE id = $${params.length} RETURNING id, nome, ativo, ordem`,
+    `UPDATE categorias SET ${sets.join(", ")} WHERE id = $${params.length} RETURNING id, nome, ativo, ordem, modelo_contrato`,
     params
   );
   if (!rows.length) return res.status(404).json({ error: "Categoria não encontrada." });
-  res.json(rows[0]);
+  res.json(rowToCategoria(rows[0]));
 });
 
 router.delete("/:id", requireAdmin, async (req, res) => {

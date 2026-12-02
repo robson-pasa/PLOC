@@ -1,3 +1,64 @@
+import { MODELOS_CONTRATO, montarContratoModelo } from "./contratosModelo.js";
+
+// Colunas que montarContratoDoItem espera em `produto` (ver SQL_PRODUTO_CONTRATO).
+export const SQL_PRODUTO_CONTRATO = `
+  p.id, p.titulo, p.valor_diaria, p.valor_reposicao, p.contrato_texto, p.condicoes_adicionais, p.endereco_retirada_override,
+  v.nome_fantasia AS vendedor_nome_fantasia, v.cpf_cnpj AS vendedor_cpf_cnpj, v.telefone AS vendedor_telefone,
+  v.email AS vendedor_email, v.endereco_retirada AS vendedor_endereco, c.modelo_contrato`;
+
+// Contrato de um item do pedido: o modelo-padrão da categoria (preenchido
+// com fornecedor, cliente e locação) + as condições adicionais do produto;
+// categoria sem modelo ("nenhum") usa só o texto escrito pelo fornecedor.
+export function montarContratoDoItem({
+  produto,
+  quantidade,
+  dias,
+  cliente,
+  tipoEntregaIda,
+  tipoEntregaVolta,
+  enderecoEntrega,
+  numero,
+  aceitoEm,
+}) {
+  const modelo = produto.modelo_contrato;
+  if (!MODELOS_CONTRATO[modelo]) {
+    return montarContratoTexto({
+      vendedor: { nomeFantasia: produto.vendedor_nome_fantasia, cpfCnpj: produto.vendedor_cpf_cnpj, telefone: produto.vendedor_telefone },
+      produto: { titulo: produto.titulo, contratoTexto: produto.contrato_texto },
+      clienteNomeCompleto: cliente.nome || "(preencha seu nome completo)",
+      clienteCpf: cliente.documento || "(preencha seu CPF ou CNPJ)",
+      dias,
+      valorDiariaAplicada: produto.valor_diaria,
+    });
+  }
+  const valorDiaria = Number(produto.valor_diaria);
+  return montarContratoModelo(modelo, {
+    numero,
+    aceitoEm,
+    locadora: {
+      nome: produto.vendedor_nome_fantasia,
+      documento: produto.vendedor_cpf_cnpj,
+      endereco: produto.vendedor_endereco,
+      telefone: produto.vendedor_telefone,
+      email: produto.vendedor_email,
+    },
+    locatario: cliente,
+    produto: {
+      titulo: produto.titulo,
+      quantidade,
+      valorDiaria,
+      valorReposicao: produto.valor_reposicao != null ? Number(produto.valor_reposicao) : null,
+    },
+    dias,
+    valorTotal: Math.round(valorDiaria * dias * quantidade * 100) / 100,
+    entrega: tipoEntregaIda === "entrega",
+    buscaAgendada: tipoEntregaVolta === "busca_agendada",
+    enderecoEntrega,
+    enderecoRetirada: produto.endereco_retirada_override || produto.vendedor_endereco,
+    condicoesAdicionais: produto.condicoes_adicionais,
+  });
+}
+
 export function montarContratoTexto({ vendedor, produto, clienteNomeCompleto, clienteCpf, dias, valorDiariaAplicada }) {
   const cabecalho = `CONTRATO DE LOCAÇÃO
 

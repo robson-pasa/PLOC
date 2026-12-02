@@ -135,7 +135,7 @@ router.get("/", async (req, res) => {
 
 router.get("/:id", async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT p.*, c.nome AS categoria_nome, v.nome_fantasia AS vendedor_nome,
+    `SELECT p.*, c.nome AS categoria_nome, c.modelo_contrato AS categoria_modelo_contrato, v.nome_fantasia AS vendedor_nome,
             v.cpf_cnpj AS vendedor_cpf_cnpj, v.telefone AS vendedor_telefone,
             v.endereco_retirada AS vendedor_endereco, v.endereco_lat AS vendedor_lat, v.endereco_lng AS vendedor_lng,
             v.endereco_bairro AS vendedor_bairro,
@@ -187,6 +187,7 @@ router.get("/:id", async (req, res) => {
     valorMensal: p.valor_mensal ? Number(p.valor_mensal) : Number(p.valor_diaria) * 10,
     aceitaEntrega: p.aceita_entrega,
     contratoTexto: p.contrato_texto || "",
+    modeloContrato: p.categoria_modelo_contrato || "nenhum",
     videoPath: p.video_path,
     categoriaId: p.categoria_id,
     categoriaNome: p.categoria_nome,
@@ -256,6 +257,8 @@ router.get("/vendedor/:id/editar", requireVendedor, async (req, res) => {
     enderecoBairroOverride: p.endereco_bairro_override || "",
     raioEntregaKmOverride: p.raio_entrega_km_override != null ? Number(p.raio_entrega_km_override) : null,
     contratoTexto: p.contrato_texto || "",
+    valorReposicao: p.valor_reposicao != null ? Number(p.valor_reposicao) : "",
+    condicoesAdicionais: p.condicoes_adicionais || "",
     status: p.status,
     videoPath: p.video_path,
     fotos: fotos.map((f) => ({ id: f.id, path: f.arquivo_path, capa: f.capa })),
@@ -275,6 +278,8 @@ const CAMPOS_PRODUTO = {
   aceitaEntrega: "aceita_entrega",
   raioEntregaKmOverride: "raio_entrega_km_override",
   contratoTexto: "contrato_texto",
+  valorReposicao: "valor_reposicao",
+  condicoesAdicionais: "condicoes_adicionais",
 };
 
 router.post("/", requireVendedor, async (req, res) => {
@@ -323,6 +328,7 @@ router.patch("/:id", requireVendedor, async (req, res) => {
     "quantidadeTotal",
     "valorDiaria",
     "raioEntregaKmOverride",
+    "valorReposicao",
   ]);
   for (const [key, coluna] of Object.entries(CAMPOS_PRODUTO)) {
     if (body[key] !== undefined) {
@@ -386,8 +392,8 @@ router.delete("/:id", requireVendedor, async (req, res) => {
 
 router.post("/:id/publicar", requireVendedor, async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT id, titulo, contrato_texto, peso_kg, volume_m3, quantidade_total, valor_diaria
-     FROM produtos WHERE id = $1 AND vendedor_id = $2`,
+    `SELECT p.id, p.titulo, p.contrato_texto, p.peso_kg, p.volume_m3, p.quantidade_total, p.valor_diaria, c.modelo_contrato
+     FROM produtos p JOIN categorias c ON c.id = p.categoria_id WHERE p.id = $1 AND p.vendedor_id = $2`,
     [req.params.id, req.user.id]
   );
   if (!rows.length) return res.status(404).json({ error: "Produto não encontrado." });
@@ -406,7 +412,9 @@ router.post("/:id/publicar", requireVendedor, async (req, res) => {
   const totalFotos = Number(fotos[0].count);
   if (totalFotos < 3) return res.status(400).json({ error: "Envie pelo menos 3 fotos antes de publicar." });
   if (totalFotos > 10) return res.status(400).json({ error: "No máximo 10 fotos por produto." });
-  if (!produto.contrato_texto || !produto.contrato_texto.trim()) {
+  // Categoria com contrato-padrão já tem contrato; sem modelo, o fornecedor escreve o dele.
+  const temModelo = produto.modelo_contrato && produto.modelo_contrato !== "nenhum";
+  if (!temModelo && (!produto.contrato_texto || !produto.contrato_texto.trim())) {
     return res.status(400).json({ error: "Preencha o contrato de locação antes de publicar." });
   }
 

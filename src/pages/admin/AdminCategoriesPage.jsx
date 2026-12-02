@@ -6,12 +6,30 @@ export default function AdminCategoriesPage() {
   const [categorias, setCategorias] = useState([]);
   const [nome, setNome] = useState("");
   const [erro, setErro] = useState("");
+  const [modelos, setModelos] = useState([]);
 
   function recarregar() {
     apiJson("/categorias/admin").then(setCategorias).catch(() => {});
   }
 
   useEffect(recarregar, []);
+  useEffect(() => {
+    apiJson("/categorias/modelos-contrato").then(setModelos).catch(() => {});
+  }, []);
+
+  async function trocarModelo(cat, modeloContrato) {
+    setErro("");
+    try {
+      await apiJson(`/categorias/${cat.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ modeloContrato }),
+        headers: { "Content-Type": "application/json" },
+      });
+      recarregar();
+    } catch (err) {
+      setErro(err.message);
+    }
+  }
 
   async function adicionar(e) {
     e.preventDefault();
@@ -53,10 +71,27 @@ export default function AdminCategoriesPage() {
       </form>
       {erro && <p className="text-sm text-danger mb-3">{erro}</p>}
 
-      <div className="space-y-2 max-w-sm">
+      <p className="text-xs text-ink-muted mb-3 max-w-xl">
+        Cada categoria usa um contrato-padrão de locação, preenchido automaticamente com os dados do fornecedor e do
+        cliente. O fornecedor pode acrescentar condições do produto. Em "Nenhum", vale só o contrato escrito pelo
+        fornecedor.
+      </p>
+      <div className="space-y-2 max-w-xl">
         {categorias.map((c) => (
-          <div key={c.id} className="flex items-center justify-between bg-surface border border-border rounded-lg p-3">
-            <span className={c.ativo ? "text-ink" : "text-ink-muted line-through"}>{c.nome}</span>
+          <div key={c.id} className="flex flex-wrap items-center gap-2 bg-surface border border-border rounded-lg p-3">
+            <span className={`flex-1 min-w-[8rem] ${c.ativo ? "text-ink" : "text-ink-muted line-through"}`}>{c.nome}</span>
+            <select
+              value={c.modeloContrato}
+              onChange={(e) => trocarModelo(c, e.target.value)}
+              className="rounded-lg border border-border bg-surface px-2 py-1.5 text-xs text-ink max-w-full"
+              aria-label={`Contrato da categoria ${c.nome}`}
+            >
+              {modelos.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.nome}
+                </option>
+              ))}
+            </select>
             <button onClick={() => alternarAtivo(c)} className="text-ink-muted hover:text-ink">
               {c.ativo ? <Eye size={16} /> : <EyeOff size={16} />}
             </button>

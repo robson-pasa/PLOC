@@ -1,4 +1,5 @@
 import pg from "pg";
+import { modeloPadraoDaCategoria } from "./contratosModelo.js";
 
 const { Pool } = pg;
 
@@ -55,6 +56,14 @@ export async function initDb() {
     );
   `);
 
+  // Contrato-padrão de locação usado pelos produtos da categoria (ver
+  // contratosModelo.js); "nenhum" = só o contrato escrito pelo fornecedor.
+  await pool.query(`ALTER TABLE categorias ADD COLUMN IF NOT EXISTS modelo_contrato TEXT;`);
+  const { rows: semModelo } = await pool.query(`SELECT id, nome FROM categorias WHERE modelo_contrato IS NULL`);
+  for (const cat of semModelo) {
+    await pool.query(`UPDATE categorias SET modelo_contrato = $2 WHERE id = $1`, [cat.id, modeloPadraoDaCategoria(cat.nome)]);
+  }
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS produtos (
       id SERIAL PRIMARY KEY,
@@ -93,6 +102,11 @@ export async function initDb() {
   await pool.query(`ALTER TABLE produtos ALTER COLUMN valor_diaria DROP NOT NULL;`);
   await pool.query(`ALTER TABLE produtos ADD COLUMN IF NOT EXISTS raio_entrega_km_override NUMERIC(6,1);`);
   await pool.query(`ALTER TABLE produtos ADD COLUMN IF NOT EXISTS endereco_bairro_override TEXT;`);
+  // Valor de reposição (Anexo B do contrato-padrão) — opcional.
+  await pool.query(`ALTER TABLE produtos ADD COLUMN IF NOT EXISTS valor_reposicao NUMERIC(10,2);`);
+  // Condições extras do fornecedor somadas ao contrato-padrão da categoria
+  // (contrato_texto continua sendo o contrato inteiro das categorias sem modelo).
+  await pool.query(`ALTER TABLE produtos ADD COLUMN IF NOT EXISTS condicoes_adicionais TEXT;`);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS produto_fotos (
@@ -178,6 +192,10 @@ export async function initDb() {
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_pedidos_cliente ON pedidos (cliente_id);`);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_pedidos_vendedor ON pedidos (vendedor_id);`);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_pedidos_status ON pedidos (status);`);
+  // Qualificação do locatário no contrato-padrão (preenchida no checkout).
+  await pool.query(`ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS cliente_endereco TEXT;`);
+  await pool.query(`ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS cliente_rg TEXT;`);
+  await pool.query(`ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS cliente_email TEXT;`);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS locacao_itens (
