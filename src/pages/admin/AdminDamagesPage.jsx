@@ -37,7 +37,9 @@ export default function AdminDamagesPage() {
   function recarregar() {
     apiJson("/locacoes/admin/relatorio").then(setLocacoes).catch(() => {});
     apiJson("/locacoes/admin/repasses").then(setRepasses).catch(() => {});
-    apiJson("/locacoes/admin/repasses/saldo").then(setSaldo).catch(() => {});
+    apiJson("/locacoes/admin/repasses/saldo")
+      .then(setSaldo)
+      .catch((err) => setSaldo({ disponivel: false, erro: err.message || "Não foi possível consultar o saldo." }));
   }
 
   useEffect(recarregar, []);
@@ -137,6 +139,13 @@ export default function AdminDamagesPage() {
 
       <div>
         <h2 className="text-lg font-bold text-ink mb-4">Repasses aos fornecedores</h2>
+        {saldo && !saldo.disponivel && (
+          <p className="mb-3 text-xs bg-brand-light rounded-lg p-3 text-ink-muted">
+            {saldo.erro
+              ? `Repasse automático configurado, mas o serviço não respondeu: ${saldo.erro} (confira a chave de API na Railway).`
+              : "Repasse automático desligado: o botão Liberar só marca como pago (você faz o PIX por fora). Para ligar o Asaas, cadastre na Railway PAYOUT_PROVIDER=asaas, ASAAS_API_KEY, ASAAS_SANDBOX e ASAAS_WEBHOOK_TOKEN."}
+          </p>
+        )}
         {saldo?.disponivel && (
           <div className="mb-3 text-sm text-ink-muted space-y-2">
             <p>
