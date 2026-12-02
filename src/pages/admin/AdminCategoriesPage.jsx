@@ -72,9 +72,9 @@ export default function AdminCategoriesPage() {
       {erro && <p className="text-sm text-danger mb-3">{erro}</p>}
 
       <p className="text-xs text-ink-muted mb-3 max-w-xl">
-        Cada categoria usa um contrato-padrão de locação, preenchido automaticamente com os dados do fornecedor e do
-        cliente. O fornecedor pode acrescentar condições do produto. Em "Nenhum", vale só o contrato escrito pelo
-        fornecedor.
+        Modelo de contrato que já vem preenchido nos produtos novos de cada categoria. O fornecedor pode editar à vontade
+        ou gerar outro com IA. O quadro com os dados do fornecedor, do cliente e da locação e as cláusulas de que a PLOC é
+        só intermediária entram sempre, sem poder ser editados.
       </p>
       <div className="space-y-2 max-w-xl">
         {categorias.map((c) => (

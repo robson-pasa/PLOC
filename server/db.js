@@ -56,8 +56,8 @@ export async function initDb() {
     );
   `);
 
-  // Contrato-padrão de locação usado pelos produtos da categoria (ver
-  // contratosModelo.js); "nenhum" = só o contrato escrito pelo fornecedor.
+  // Modelo de contrato que já vem preenchido (editável) nos produtos novos da
+  // categoria (ver contratosModelo.js); "nenhum" = contrato começa em branco.
   await pool.query(`ALTER TABLE categorias ADD COLUMN IF NOT EXISTS modelo_contrato TEXT;`);
   const { rows: semModelo } = await pool.query(`SELECT id, nome FROM categorias WHERE modelo_contrato IS NULL`);
   for (const cat of semModelo) {
@@ -104,9 +104,6 @@ export async function initDb() {
   await pool.query(`ALTER TABLE produtos ADD COLUMN IF NOT EXISTS endereco_bairro_override TEXT;`);
   // Valor de reposição (Anexo B do contrato-padrão) — opcional.
   await pool.query(`ALTER TABLE produtos ADD COLUMN IF NOT EXISTS valor_reposicao NUMERIC(10,2);`);
-  // Condições extras do fornecedor somadas ao contrato-padrão da categoria
-  // (contrato_texto continua sendo o contrato inteiro das categorias sem modelo).
-  await pool.query(`ALTER TABLE produtos ADD COLUMN IF NOT EXISTS condicoes_adicionais TEXT;`);
   // Aprovação do admin: "Publicar" manda pra 'em_analise'; só vai ao ar depois
   // de aprovado. aprovado_em some quando o conteúdo (fotos, textos) muda.
   const { rows: colAprovacao } = await pool.query(

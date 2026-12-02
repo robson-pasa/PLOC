@@ -79,8 +79,8 @@ router.post("/", requireCliente, async (req, res) => {
       `SELECT p.*, v.status AS vendedor_status, v.endereco_lat AS vendedor_lat, v.endereco_lng AS vendedor_lng,
               v.raio_entrega_km AS vendedor_raio_entrega_km,
               v.nome_fantasia AS vendedor_nome_fantasia, v.cpf_cnpj AS vendedor_cpf_cnpj, v.telefone AS vendedor_telefone,
-              v.email AS vendedor_email, v.endereco_retirada AS vendedor_endereco, c.modelo_contrato
-       FROM produtos p JOIN vendedores v ON v.id = p.vendedor_id JOIN categorias c ON c.id = p.categoria_id
+              v.email AS vendedor_email, v.endereco_retirada AS vendedor_endereco
+       FROM produtos p JOIN vendedores v ON v.id = p.vendedor_id
        WHERE p.id = ANY($1::int[]) AND p.status = 'publicado' FOR UPDATE OF p`,
       [produtoIds]
     );
@@ -319,7 +319,7 @@ router.post("/contrato-preview", async (req, res) => {
 
   const { rows } = await pool.query(
     `SELECT ${SQL_PRODUTO_CONTRATO}
-     FROM produtos p JOIN vendedores v ON v.id = p.vendedor_id JOIN categorias c ON c.id = p.categoria_id
+     FROM produtos p JOIN vendedores v ON v.id = p.vendedor_id
      WHERE p.id = ANY($1::int[]) AND p.status = 'publicado'`,
     [itens.map((i) => Number(i.produtoId))]
   );

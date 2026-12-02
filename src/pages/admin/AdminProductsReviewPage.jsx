@@ -37,7 +37,7 @@ function CartaoProduto({ produto, onFeito }) {
     }
   }
 
-  const textoContrato = produto.condicoesAdicionais || produto.contratoTexto;
+  const textoContrato = produto.contratoTexto;
 
   return (
     <div className="bg-surface border border-border rounded-xl p-4 space-y-3">
@@ -70,7 +70,7 @@ function CartaoProduto({ produto, onFeito }) {
       {produto.descricao && <p className="text-sm text-ink whitespace-pre-line">{produto.descricao}</p>}
       {textoContrato && (
         <details className="text-xs text-ink-muted">
-          <summary className="cursor-pointer font-semibold">Texto escrito pelo fornecedor no contrato</summary>
+          <summary className="cursor-pointer font-semibold">Condições do contrato (texto do fornecedor)</summary>
           <p className="whitespace-pre-line mt-1 max-h-48 overflow-y-auto">{textoContrato}</p>
         </details>
       )}

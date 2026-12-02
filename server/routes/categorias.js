@@ -18,7 +18,7 @@ router.get("/", async (req, res) => {
 
 // Contratos-padrão disponíveis pra ligar a uma categoria.
 router.get("/modelos-contrato", (req, res) => {
-  res.json([...Object.entries(MODELOS_CONTRATO).map(([id, nome]) => ({ id, nome })), { id: "nenhum", nome: "Nenhum (só o contrato do fornecedor)" }]);
+  res.json([...Object.entries(MODELOS_CONTRATO).map(([id, nome]) => ({ id, nome })), { id: "nenhum", nome: "Nenhum (contrato começa em branco)" }]);
 });
 
 router.get("/admin", requireAdmin, async (req, res) => {

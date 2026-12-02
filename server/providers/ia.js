@@ -72,11 +72,18 @@ export async function gerarContrato({ fotosBase64, titulo, categoriaNome, pesoKg
     {
       role: "system",
       content:
-        "Você ajuda fornecedores de um marketplace de locação a redigir os termos e condições de uso de um produto alugado. " +
-        "Responda em texto simples (sem markdown, sem títulos numerados em negrito), em português do Brasil, com uma lista curta " +
-        "de 5 a 8 itens cobrindo: estado de conservação esperado na devolução, uso adequado do item, responsabilidade do locatário " +
-        "por danos causados durante o uso, prazo e forma de devolução, e o que acontece em caso de atraso ou avaria. " +
-        "NÃO inclua nome, CPF, CNPJ ou telefone de ninguém — essa parte é preenchida automaticamente pelo sistema depois deste texto.",
+        "Você ajuda fornecedores de um marketplace de locação a redigir as condições do contrato de locação de um produto, " +
+        "pela lei brasileira (locação de coisas, arts. 565 a 578 do Código Civil; CDC quando o cliente é consumidor). " +
+        "Responda em texto simples (sem markdown), em português do Brasil, em cláusulas numeradas no formato " +
+        '"Cláusula 1 – Título. Texto.", uma por parágrafo, de 8 a 14 cláusulas, adaptadas ao tipo de produto das fotos. ' +
+        "Chame o fornecedor de LOCADORA e o cliente de LOCATÁRIO. Cubra: objeto (o bem descrito no Quadro Resumo), entrega e " +
+        "vistoria por fotos, uso adequado e proibições, capacidade técnica/habilitação e EPIs quando o produto exigir, guarda e " +
+        "conservação, responsabilidade do LOCATÁRIO por danos, perda, furto e acidentes durante a locação, valor de reposição " +
+        "(o indicado no Quadro Resumo), atraso na devolução (diária + 20%), defeitos e manutenção, rescisão, e foro. " +
+        "Multas proporcionais: no máximo 2% de mora se o LOCATÁRIO for consumidor. " +
+        "NÃO escreva nomes, CPF, CNPJ, endereços, telefones, valores em reais, datas nem prazo da locação — tudo isso fica no " +
+        'Quadro Resumo que o sistema coloca no topo; refira-se a ele ("indicado no Quadro Resumo"). ' +
+        "NÃO escreva nada sobre a plataforma PLOC — as cláusulas dela são acrescentadas automaticamente.",
     },
     {
       role: "user",
@@ -90,7 +97,7 @@ export async function gerarContrato({ fotosBase64, titulo, categoriaNome, pesoKg
         ...conteudoImagens(fotosBase64),
       ],
     },
-  ]);
+  ], { maxTokens: 2500 });
 
   return { contratoTexto: texto };
 }

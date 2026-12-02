@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, UploadCloud, Star, X, Video, Sparkles, Loader2, Clock } from "lucide-react";
+import { ArrowLeft, UploadCloud, Star, X, Video, Sparkles, Loader2, Clock, FileText } from "lucide-react";
 import { apiJson, formatarPrevisaoDespacho } from "../../api.js";
 import AddressAutocomplete from "../../components/AddressAutocomplete.jsx";
 import DeliveryRadiusMap from "../../components/DeliveryRadiusMap.jsx";
@@ -30,7 +30,6 @@ const EMPTY = {
   enderecoRetiradaOverride: "",
   contratoTexto: "",
   valorReposicao: "",
-  condicoesAdicionais: "",
 };
 
 export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
@@ -51,6 +50,7 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
   const [criandoRascunho, setCriandoRascunho] = useState(false);
   const [gerandoDescricao, setGerandoDescricao] = useState(false);
   const [gerandoContrato, setGerandoContrato] = useState(false);
+  const [carregandoModelo, setCarregandoModelo] = useState(false);
 
   useEffect(() => {
     apiJson("/categorias").then(setCategorias).catch(() => {});
@@ -79,7 +79,6 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
         enderecoRetiradaOverride: p.enderecoRetiradaOverride,
         contratoTexto: p.contratoTexto,
         valorReposicao: p.valorReposicao ?? "",
-        condicoesAdicionais: p.condicoesAdicionais || "",
       });
       setEndereco(
         p.enderecoRetiradaOverride
@@ -196,7 +195,27 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
     }
   }
 
+  function podeSubstituirContrato(oque) {
+    return !form.contratoTexto.trim() || window.confirm(`Substituir o contrato atual ${oque}? O texto que está no campo será trocado.`);
+  }
+
+  async function usarModeloDaCategoria() {
+    if (!podeSubstituirContrato("pelo modelo da categoria")) return;
+    setErro("");
+    setCarregandoModelo(true);
+    try {
+      const { texto, categoriaNome } = await apiJson(`/produtos/vendedor/modelo-contrato/${form.categoriaId}`);
+      if (!texto) setErro(`A categoria ${categoriaNome} não tem modelo de contrato — escreva o seu ou gere com IA.`);
+      else setForm((f) => ({ ...f, contratoTexto: texto }));
+    } catch (err) {
+      setErro(err.message || "Não foi possível carregar o modelo.");
+    } finally {
+      setCarregandoModelo(false);
+    }
+  }
+
   async function gerarContrato() {
+    if (!podeSubstituirContrato("por um gerado com IA")) return;
     setErro("");
     setGerandoContrato(true);
     try {
@@ -255,8 +274,6 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
   }
 
   const totalFotos = fotos.length;
-  const categoriaAtual = categorias.find((c) => String(c.id) === String(form.categoriaId));
-  const temContratoPadrao = categoriaAtual && categoriaAtual.modeloContrato && categoriaAtual.modeloContrato !== "nenhum";
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-8 pb-16">
@@ -326,17 +343,6 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
           {gerandoDescricao ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
           Gerar nome e descrição
         </button>
-        {!temContratoPadrao && (
-        <button
-          type="button"
-          onClick={gerarContrato}
-          disabled={gerandoContrato || totalFotos === 0}
-          className="inline-flex items-center gap-1.5 text-sm font-semibold px-3 py-2 rounded-lg bg-secondary text-white disabled:opacity-50"
-        >
-          {gerandoContrato ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
-          Gerar contrato
-        </button>
-        )}
       </div>
 
       <h2 className="text-lg font-bold text-ink mb-2">3. Revise e complete</h2>
@@ -439,28 +445,43 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
           Vai no contrato como valor cobrado em caso de perda, furto ou destruição. Use um valor honesto — valor acima
           do real pode ser reduzido pelo juiz.
         </p>
-        {temContratoPadrao ? (
-          <>
-            <p className="text-sm text-ink bg-brand-light rounded-lg p-3">
-              Este produto usa o <b>contrato-padrão de locação da categoria {categoriaAtual.nome}</b>, já preenchido com
-              os seus dados e os do cliente na hora da locação. Se quiser, acrescente abaixo condições específicas deste
-              produto.
-            </p>
-            <Field label="Condições adicionais deste produto (opcional)">
-              <textarea
-                rows={4}
-                className={inputClass}
-                value={form.condicoesAdicionais}
-                onChange={(e) => update("condicoesAdicionais", e.target.value)}
-                placeholder="Ex.: acompanha 2 baterias; voltagem 220V; peso máximo 80 kg por pessoa"
-              />
-            </Field>
-          </>
-        ) : (
-          <Field label="Contrato de locação deste produto">
-            <textarea rows={5} className={inputClass} value={form.contratoTexto} onChange={(e) => update("contratoTexto", e.target.value)} />
-          </Field>
-        )}
+        <div className="space-y-2">
+          <span className="block text-sm font-semibold text-ink">Contrato de locação deste produto</span>
+          <p className="text-xs text-ink-muted">
+            Já vem com o modelo da PLOC para a categoria. Edite à vontade, troque pelo seu ou gere um com IA. Você pode
+            escrever "LOCADORA" (você) e "LOCATÁRIO" (o cliente): os nomes, documentos, endereços, valores, período e
+            local entram sozinhos no <b>Quadro Resumo</b> no topo do contrato, na hora do aluguel. A PLOC também
+            acrescenta, sem poder editar, as cláusulas de que ela é só intermediária e o registro do aceite do cliente.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={usarModeloDaCategoria}
+              disabled={carregandoModelo || !form.categoriaId}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold px-3 py-2 rounded-lg border border-border text-ink disabled:opacity-50"
+            >
+              {carregandoModelo ? <Loader2 size={16} className="animate-spin" /> : <FileText size={16} />}
+              Usar o modelo da categoria
+            </button>
+            <button
+              type="button"
+              onClick={gerarContrato}
+              disabled={gerandoContrato || totalFotos === 0}
+              title={totalFotos === 0 ? "Envie pelo menos 1 foto antes" : ""}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold px-3 py-2 rounded-lg bg-secondary text-white disabled:opacity-50"
+            >
+              {gerandoContrato ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
+              Gerar contrato com IA
+            </button>
+          </div>
+          <textarea
+            rows={14}
+            className={`${inputClass} text-sm`}
+            value={form.contratoTexto}
+            onChange={(e) => update("contratoTexto", e.target.value)}
+            aria-label="Contrato de locação deste produto"
+          />
+        </div>
 
         {erro && <p className="text-sm text-danger">{erro}</p>}
 
