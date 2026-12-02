@@ -15,14 +15,15 @@ export default function AdminDamagesPage() {
   const [repasses, setRepasses] = useState([]);
   const [saldo, setSaldo] = useState(null);
   const [liberando, setLiberando] = useState(null);
-  const [webhook, setWebhook] = useState(null); // { url, signatureSecret } | { erro }
+  const [webhook, setWebhook] = useState(null); // { url, signatureSecret?, validacaoSaqueUrl? } | { erro }
   const [registrandoWebhook, setRegistrandoWebhook] = useState(false);
 
-  // Cadastra na Transfeera o aviso automático de transferência concluída.
-  // A assinatura secreta só aparece agora — vai na variável
-  // TRANSFEERA_WEBHOOK_SECRET da Railway.
+  // Cadastra no serviço de repasse (Asaas ou Transfeera) o aviso automático
+  // de transferência concluída. Transfeera: a assinatura secreta só aparece
+  // agora (vai em TRANSFEERA_WEBHOOK_SECRET). Asaas: usa o
+  // ASAAS_WEBHOOK_TOKEN já cadastrado na Railway.
   async function registrarWebhook() {
-    if (!window.confirm("Cadastrar na Transfeera o aviso automático de transferência concluída? Faça isso uma vez só.")) return;
+    if (!window.confirm(`Cadastrar no ${saldo?.servico || "serviço de repasse"} o aviso automático de transferência concluída? Faça isso uma vez só.`)) return;
     setRegistrandoWebhook(true);
     try {
       setWebhook(await apiJson("/locacoes/admin/repasses/webhook/registrar", { method: "POST" }));
@@ -139,7 +140,7 @@ export default function AdminDamagesPage() {
         {saldo?.disponivel && (
           <div className="mb-3 text-sm text-ink-muted space-y-2">
             <p>
-              Saldo disponível na Transfeera: <span className="font-semibold text-ink">{formatMoney(saldo.saldo)}</span>
+              Saldo disponível no {saldo.servico}: <span className="font-semibold text-ink">{formatMoney(saldo.saldo)}</span>
             </p>
             <button
               type="button"
@@ -147,9 +148,19 @@ export default function AdminDamagesPage() {
               disabled={registrandoWebhook}
               className="text-xs underline text-ink-muted hover:text-ink disabled:opacity-50"
             >
-              {registrandoWebhook ? "Cadastrando..." : "Cadastrar aviso automático (webhook) da Transfeera"}
+              {registrandoWebhook ? "Cadastrando..." : `Cadastrar aviso automático (webhook) do ${saldo.servico}`}
             </button>
             {webhook?.erro && <p className="text-danger text-xs">{webhook.erro}</p>}
+            {webhook?.validacaoSaqueUrl && (
+              <div className="text-xs bg-brand-light rounded-lg p-3 space-y-1 break-all">
+                <p>✔ Aviso de status cadastrado no Asaas para {webhook.url}</p>
+                <p>
+                  Falta ligar a <b>validação de saque</b> no painel do Asaas (Integrações &gt; Mecanismos de segurança &gt;
+                  Validação de saque via webhook), com esta URL e o mesmo token do <b>ASAAS_WEBHOOK_TOKEN</b>:
+                </p>
+                <code className="block font-mono text-ink">{webhook.validacaoSaqueUrl}</code>
+              </div>
+            )}
             {webhook?.signatureSecret && (
               <div className="text-xs bg-brand-light rounded-lg p-3 space-y-1 break-all">
                 <p>✔ Aviso cadastrado para {webhook.url}</p>
