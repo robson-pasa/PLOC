@@ -45,6 +45,7 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
   const [fotos, setFotos] = useState([]);
   const [videoPath, setVideoPath] = useState(null);
   const [status, setStatus] = useState("rascunho");
+  const [motivoReprovacao, setMotivoReprovacao] = useState(null);
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
   const [criandoRascunho, setCriandoRascunho] = useState(false);
@@ -89,6 +90,7 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
       setFotos(p.fotos);
       setVideoPath(p.videoPath);
       setStatus(p.status);
+      setMotivoReprovacao(p.motivoReprovacao);
     });
   }, [id]);
 
@@ -117,6 +119,16 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
     }
   }
 
+  // Mudar fotos, vídeo ou textos de um produto aprovado manda ele de volta pra análise no servidor.
+  function atualizarStatus() {
+    apiJson(`/produtos/vendedor/${id}/editar`)
+      .then((p) => {
+        setStatus(p.status);
+        setMotivoReprovacao(p.motivoReprovacao);
+      })
+      .catch(() => {});
+  }
+
   async function salvar() {
     setErro("");
     setSalvando(true);
@@ -133,6 +145,7 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
         }),
         headers: { "Content-Type": "application/json" },
       });
+      atualizarStatus();
     } catch (err) {
       setErro(err.message || "Não foi possível salvar.");
     } finally {
@@ -146,6 +159,7 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
     try {
       const novas = await apiJson(`/produtos/${id}/fotos`, { method: "POST", body: formData });
       setFotos((f) => [...f, ...novas]);
+      atualizarStatus();
     } catch (err) {
       setErro(err.message);
     }
@@ -154,6 +168,7 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
   async function removerFoto(fotoId) {
     await apiJson(`/produtos/${id}/fotos/${fotoId}`, { method: "DELETE" });
     setFotos((f) => f.filter((foto) => foto.id !== fotoId));
+    atualizarStatus();
   }
 
   async function enviarVideo(file) {
@@ -162,6 +177,7 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
     try {
       const { videoPath: novoPath } = await apiJson(`/produtos/${id}/video`, { method: "POST", body: formData });
       setVideoPath(novoPath);
+      atualizarStatus();
     } catch (err) {
       setErro(err.message);
     }
@@ -196,8 +212,9 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
   async function publicar() {
     setErro("");
     try {
-      await apiJson(`/produtos/${id}/publicar`, { method: "POST" });
-      setStatus("publicado");
+      const resultado = await apiJson(`/produtos/${id}/publicar`, { method: "POST" });
+      setStatus(resultado.status);
+      setMotivoReprovacao(null);
       onSalvo?.();
     } catch (err) {
       setErro(err.message);
@@ -249,9 +266,25 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
       </button>
 
       <h1 className="text-2xl font-bold text-ink mb-1">Editar produto</h1>
-      <p className="text-ink-muted text-sm mb-6">
-        Envie as fotos primeiro — elas são usadas pra gerar o nome, a descrição e o contrato automaticamente.
+      <p className="text-ink-muted text-sm mb-4">
+        Envie as fotos primeiro — elas são usadas pra gerar o nome e a descrição automaticamente.
       </p>
+      {status === "em_analise" && (
+        <p className="text-sm bg-brand-light text-ink rounded-lg p-3 mb-4">
+          <b>Em análise:</b> a PLOC está conferindo este produto. Ele aparece no site assim que for aprovado.
+        </p>
+      )}
+      {status === "reprovado" && (
+        <p className="text-sm bg-danger-light text-danger rounded-lg p-3 mb-4">
+          <b>Reprovado:</b> {motivoReprovacao || "fale com a PLOC."} Corrija e envie de novo para aprovação.
+        </p>
+      )}
+      {status === "publicado" && (
+        <p className="text-xs text-ink-muted mb-4">
+          Este produto está no ar. Se mudar título, descrição, categoria, fotos, vídeo ou o texto do contrato, ele volta
+          para a aprovação da PLOC e sai do site até ser aprovado de novo. Preço, estoque e endereço podem mudar à vontade.
+        </p>
+      )}
 
       <h2 className="text-lg font-bold text-ink mb-2">1. Fotos ({totalFotos}/10 — mínimo 3)</h2>
       <div className="grid grid-cols-3 gap-2 mb-3">
@@ -435,9 +468,9 @@ export default function VendorProductEditPage({ produtoId, onBack, onSalvo }) {
           {salvando ? "Salvando..." : "Salvar"}
         </button>
 
-        {status !== "publicado" && (
+        {!["publicado", "em_analise"].includes(status) && (
           <button onClick={publicar} className="w-full bg-secondary text-white font-bold py-3 rounded-full">
-            Publicar produto
+            {status === "reprovado" ? "Enviar de novo para aprovação" : "Enviar para aprovação"}
           </button>
         )}
       </div>

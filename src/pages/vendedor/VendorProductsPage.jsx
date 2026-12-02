@@ -2,11 +2,19 @@ import { useEffect, useState } from "react";
 import { Plus, Pencil, Play, Pause, Trash2 } from "lucide-react";
 import { apiJson } from "../../api.js";
 
-const STATUS_LABEL = { rascunho: "Rascunho", publicado: "Publicado", pausado: "Pausado" };
+const STATUS_LABEL = {
+  rascunho: "Rascunho",
+  em_analise: "Em análise",
+  publicado: "Publicado",
+  pausado: "Pausado",
+  reprovado: "Reprovado",
+};
 const STATUS_STYLE = {
   rascunho: "bg-accent-light text-accent-dark",
+  em_analise: "bg-brand-light text-brand",
   publicado: "bg-secondary-light text-secondary",
   pausado: "bg-border text-ink-muted",
+  reprovado: "bg-danger-light text-danger",
 };
 
 export default function VendorProductsPage({ onEditar, onNovo }) {
@@ -25,7 +33,8 @@ export default function VendorProductsPage({ onEditar, onNovo }) {
 
   async function publicar(id) {
     try {
-      await apiJson(`/produtos/${id}/publicar`, { method: "POST" });
+      const { status } = await apiJson(`/produtos/${id}/publicar`, { method: "POST" });
+      if (status === "em_analise") alert("Produto enviado para aprovação. Ele aparece no site assim que a PLOC aprovar.");
       recarregar();
     } catch (err) {
       alert(err.message);
@@ -66,14 +75,18 @@ export default function VendorProductsPage({ onEditar, onNovo }) {
                 <p className="text-xs text-ink-muted">
                   {p.categoriaNome} · {p.totalFotos} foto(s) · estoque {p.quantidadeTotal}
                 </p>
+                {p.status === "reprovado" && p.motivoReprovacao && (
+                  <p className="text-xs text-danger mt-0.5">Motivo: {p.motivoReprovacao} — corrija e envie de novo.</p>
+                )}
+                {p.status === "em_analise" && <p className="text-xs text-ink-muted mt-0.5">Aguardando aprovação da PLOC.</p>}
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <span className={`text-xs font-semibold px-2 py-1 rounded-full ${STATUS_STYLE[p.status]}`}>{STATUS_LABEL[p.status]}</span>
                 <button onClick={() => onEditar(p.id)} title="Editar" className="p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-accent-light">
                   <Pencil size={16} />
                 </button>
-                {p.status !== "publicado" ? (
-                  <button onClick={() => publicar(p.id)} title="Publicar" className="p-1.5 rounded-lg text-ink-muted hover:text-secondary hover:bg-secondary-light">
+                {p.status === "em_analise" ? null : p.status !== "publicado" ? (
+                  <button onClick={() => publicar(p.id)} title={p.status === "reprovado" ? "Enviar de novo para aprovação" : "Publicar"} className="p-1.5 rounded-lg text-ink-muted hover:text-secondary hover:bg-secondary-light">
                     <Play size={16} />
                   </button>
                 ) : (

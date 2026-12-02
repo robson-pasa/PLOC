@@ -107,6 +107,21 @@ export async function initDb() {
   // Condições extras do fornecedor somadas ao contrato-padrão da categoria
   // (contrato_texto continua sendo o contrato inteiro das categorias sem modelo).
   await pool.query(`ALTER TABLE produtos ADD COLUMN IF NOT EXISTS condicoes_adicionais TEXT;`);
+  // Aprovação do admin: "Publicar" manda pra 'em_analise'; só vai ao ar depois
+  // de aprovado. aprovado_em some quando o conteúdo (fotos, textos) muda.
+  const { rows: colAprovacao } = await pool.query(
+    `SELECT 1 FROM information_schema.columns WHERE table_name = 'produtos' AND column_name = 'aprovado_em'`
+  );
+  await pool.query(`ALTER TABLE produtos ADD COLUMN IF NOT EXISTS aprovado_em BIGINT;`);
+  await pool.query(`ALTER TABLE produtos ADD COLUMN IF NOT EXISTS motivo_reprovacao TEXT;`);
+  await pool.query(`ALTER TABLE produtos DROP CONSTRAINT IF EXISTS produtos_status_check;`);
+  await pool.query(
+    `ALTER TABLE produtos ADD CONSTRAINT produtos_status_check CHECK (status IN ('rascunho','em_analise','publicado','pausado','reprovado'));`
+  );
+  if (!colAprovacao.length) {
+    // Uma vez só, ao criar a coluna: o que já estava no ar conta como aprovado.
+    await pool.query(`UPDATE produtos SET aprovado_em = updated_at WHERE status IN ('publicado','pausado')`);
+  }
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS produto_fotos (

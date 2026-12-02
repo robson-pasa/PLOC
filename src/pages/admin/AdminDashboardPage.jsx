@@ -1,12 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { apiJson } from "../../api.js";
 import AdminVendorsPage from "./AdminVendorsPage.jsx";
 import AdminCategoriesPage from "./AdminCategoriesPage.jsx";
 import AdminRentalsReportPage from "./AdminRentalsReportPage.jsx";
 import AdminSettingsPage from "./AdminSettingsPage.jsx";
 import AdminDamagesPage from "./AdminDamagesPage.jsx";
+import AdminProductsReviewPage from "./AdminProductsReviewPage.jsx";
 
 const TABS = [
   { key: "vendedores", label: "Fornecedores" },
+  { key: "produtos", label: "Produtos" },
   { key: "categorias", label: "Categorias" },
   { key: "relatorio", label: "Relatório" },
   { key: "config", label: "Comissão e frete" },
@@ -15,6 +18,13 @@ const TABS = [
 
 export default function AdminDashboardPage() {
   const [tab, setTab] = useState("vendedores");
+  const [aguardando, setAguardando] = useState(0);
+
+  useEffect(() => {
+    apiJson("/produtos/admin/analise")
+      .then((d) => setAguardando(d.aguardando))
+      .catch(() => {});
+  }, []);
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-8">
@@ -30,11 +40,15 @@ export default function AdminDashboardPage() {
             }`}
           >
             {t.label}
+            {t.key === "produtos" && aguardando > 0 && (
+              <span className="ml-1.5 text-xs font-bold px-1.5 py-0.5 rounded-full bg-danger text-white">{aguardando}</span>
+            )}
           </button>
         ))}
       </div>
 
       {tab === "vendedores" && <AdminVendorsPage />}
+      {tab === "produtos" && <AdminProductsReviewPage onContagem={setAguardando} />}
       {tab === "categorias" && <AdminCategoriesPage />}
       {tab === "relatorio" && <AdminRentalsReportPage />}
       {tab === "config" && <AdminSettingsPage />}

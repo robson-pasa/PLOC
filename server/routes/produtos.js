@@ -207,6 +207,19 @@ router.get("/:id", async (req, res) => {
 
 // ---------- Vendedor ----------
 
+// Conteúdo que o admin revisa: mudou depois de aprovado, volta pra análise
+// (fotos e vídeo também, nas rotas deles). Preço, estoque e endereço não.
+const CAMPOS_REVISADOS = ["titulo", "descricao", "categoria_id", "contrato_texto", "condicoes_adicionais"];
+
+async function voltarParaAnalise(produtoId) {
+  await pool.query(
+    `UPDATE produtos SET aprovado_em = NULL,
+       status = CASE WHEN status = 'publicado' THEN 'em_analise' ELSE status END
+     WHERE id = $1 AND (aprovado_em IS NOT NULL OR status = 'publicado')`,
+    [produtoId]
+  );
+}
+
 router.get("/vendedor/meus", requireVendedor, async (req, res) => {
   const { rows } = await pool.query(
     `SELECT p.*, c.nome AS categoria_nome,
@@ -220,6 +233,7 @@ router.get("/vendedor/meus", requireVendedor, async (req, res) => {
       id: p.id,
       titulo: p.titulo,
       status: p.status,
+      motivoReprovacao: p.motivo_reprovacao || null,
       valorDiaria: Number(p.valor_diaria),
       categoriaNome: p.categoria_nome,
       quantidadeTotal: p.quantidade_total,
@@ -260,6 +274,8 @@ router.get("/vendedor/:id/editar", requireVendedor, async (req, res) => {
     valorReposicao: p.valor_reposicao != null ? Number(p.valor_reposicao) : "",
     condicoesAdicionais: p.condicoes_adicionais || "",
     status: p.status,
+    aprovado: p.aprovado_em != null,
+    motivoReprovacao: p.motivo_reprovacao || null,
     videoPath: p.video_path,
     fotos: fotos.map((f) => ({ id: f.id, path: f.arquivo_path, capa: f.capa })),
   });
@@ -311,15 +327,17 @@ router.post("/", requireVendedor, async (req, res) => {
 });
 
 router.patch("/:id", requireVendedor, async (req, res) => {
-  const { rows: dono } = await pool.query(`SELECT id FROM produtos WHERE id = $1 AND vendedor_id = $2`, [
+  const { rows: dono } = await pool.query(`SELECT * FROM produtos WHERE id = $1 AND vendedor_id = $2`, [
     req.params.id,
     req.user.id,
   ]);
   if (!dono.length) return res.status(404).json({ error: "Produto não encontrado." });
+  const atual = dono[0];
 
   const body = req.body || {};
   const sets = [];
   const params = [];
+  let mudouConteudo = false;
   const OPCIONAIS_NUMERICOS = new Set([
     "valorSemanal",
     "valorMensal",
@@ -333,6 +351,9 @@ router.patch("/:id", requireVendedor, async (req, res) => {
   for (const [key, coluna] of Object.entries(CAMPOS_PRODUTO)) {
     if (body[key] !== undefined) {
       const valor = OPCIONAIS_NUMERICOS.has(key) && body[key] === "" ? null : body[key];
+      if (CAMPOS_REVISADOS.includes(coluna) && String(atual[coluna] ?? "").trim() !== String(valor ?? "").trim()) {
+        mudouConteudo = true;
+      }
       params.push(valor);
       sets.push(`${coluna} = $${params.length}`);
     }
@@ -372,7 +393,9 @@ router.patch("/:id", requireVendedor, async (req, res) => {
   params.push(req.params.id);
 
   await pool.query(`UPDATE produtos SET ${sets.join(", ")} WHERE id = $${params.length}`, params);
-  res.json({ id: Number(req.params.id) });
+  if (mudouConteudo) await voltarParaAnalise(req.params.id);
+  const { rows: depois } = await pool.query(`SELECT status FROM produtos WHERE id = $1`, [req.params.id]);
+  res.json({ id: Number(req.params.id), status: depois[0].status, voltouParaAnalise: mudouConteudo && atual.status === "publicado" });
 });
 
 router.delete("/:id", requireVendedor, async (req, res) => {
@@ -392,7 +415,7 @@ router.delete("/:id", requireVendedor, async (req, res) => {
 
 router.post("/:id/publicar", requireVendedor, async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT p.id, p.titulo, p.contrato_texto, p.peso_kg, p.volume_m3, p.quantidade_total, p.valor_diaria, c.modelo_contrato
+    `SELECT p.id, p.titulo, p.status, p.aprovado_em, p.contrato_texto, p.peso_kg, p.volume_m3, p.quantidade_total, p.valor_diaria, c.modelo_contrato
      FROM produtos p JOIN categorias c ON c.id = p.categoria_id WHERE p.id = $1 AND p.vendedor_id = $2`,
     [req.params.id, req.user.id]
   );
@@ -418,19 +441,27 @@ router.post("/:id/publicar", requireVendedor, async (req, res) => {
     return res.status(400).json({ error: "Preencha o contrato de locação antes de publicar." });
   }
 
-  await pool.query(`UPDATE produtos SET status = 'publicado', updated_at = $2 WHERE id = $1`, [
+  if (produto.status === "publicado" || produto.status === "em_analise") {
+    return res.json({ id: Number(req.params.id), status: produto.status });
+  }
+  // Já aprovado e sem mudança de conteúdo desde então (ex.: estava pausado) volta direto;
+  // o resto espera a aprovação do admin.
+  const novoStatus = produto.aprovado_em != null ? "publicado" : "em_analise";
+  await pool.query(`UPDATE produtos SET status = $2, motivo_reprovacao = NULL, updated_at = $3 WHERE id = $1`, [
     req.params.id,
+    novoStatus,
     Date.now(),
   ]);
-  res.json({ id: Number(req.params.id), status: "publicado" });
+  res.json({ id: Number(req.params.id), status: novoStatus });
 });
 
 router.post("/:id/pausar", requireVendedor, async (req, res) => {
   const { rows } = await pool.query(
-    `UPDATE produtos SET status = 'pausado', updated_at = $2 WHERE id = $1 AND vendedor_id = $3 RETURNING id`,
+    `UPDATE produtos SET status = 'pausado', updated_at = $2
+     WHERE id = $1 AND vendedor_id = $3 AND status IN ('publicado','em_analise') RETURNING id`,
     [req.params.id, Date.now(), req.user.id]
   );
-  if (!rows.length) return res.status(404).json({ error: "Produto não encontrado." });
+  if (!rows.length) return res.status(404).json({ error: "Produto não encontrado ou não está publicado." });
   res.json({ id: rows[0].id, status: "pausado" });
 });
 
@@ -520,6 +551,7 @@ router.post("/:id/fotos", requireVendedor, uploadFotos.array("fotos", 10), async
     );
     salvas.push(inserida[0]);
   }
+  await voltarParaAnalise(req.params.id);
   res.status(201).json(salvas.map((f) => ({ id: f.id, path: f.arquivo_path, capa: f.capa })));
 });
 
@@ -533,6 +565,7 @@ router.delete("/:id/fotos/:fotoId", requireVendedor, async (req, res) => {
   if (!rows.length) return res.status(404).json({ error: "Foto não encontrada." });
   await pool.query(`DELETE FROM produto_fotos WHERE id = $1`, [req.params.fotoId]);
   await excluirArquivo(rows[0].arquivo_path).catch(() => {});
+  await voltarParaAnalise(req.params.id);
   res.status(204).end();
 });
 
@@ -555,6 +588,7 @@ router.post("/:id/video", requireVendedor, uploadVideo.single("video"), async (r
     videoPath,
     Date.now(),
   ]);
+  await voltarParaAnalise(req.params.id);
   res.json({ videoPath });
 });
 
@@ -567,6 +601,69 @@ router.get("/admin/todos", requireAdmin, async (req, res) => {
      ORDER BY p.updated_at DESC`
   );
   res.json(rows);
+});
+
+// Fila de aprovação: produtos 'em_analise' (padrão), 'publicado' ou 'reprovado'.
+router.get("/admin/analise", requireAdmin, async (req, res) => {
+  const status = ["em_analise", "publicado", "reprovado"].includes(req.query.status) ? req.query.status : "em_analise";
+  const { rows } = await pool.query(
+    `SELECT p.*, c.nome AS categoria_nome, v.nome_fantasia AS vendedor_nome, v.telefone AS vendedor_telefone
+     FROM produtos p JOIN vendedores v ON v.id = p.vendedor_id JOIN categorias c ON c.id = p.categoria_id
+     WHERE p.status = $1 ORDER BY p.updated_at ${status === "em_analise" ? "ASC" : "DESC"} LIMIT 200`,
+    [status]
+  );
+  const ids = rows.map((p) => p.id);
+  const { rows: fotos } = ids.length
+    ? await pool.query(
+        `SELECT id, produto_id, arquivo_path FROM produto_fotos WHERE produto_id = ANY($1::int[]) ORDER BY capa DESC, ordem`,
+        [ids]
+      )
+    : { rows: [] };
+  const { rows: contagem } = await pool.query(`SELECT count(*) FROM produtos WHERE status = 'em_analise'`);
+  res.json({
+    aguardando: Number(contagem[0].count),
+    produtos: rows.map((p) => ({
+      id: p.id,
+      titulo: p.titulo,
+      descricao: p.descricao || "",
+      status: p.status,
+      categoriaNome: p.categoria_nome,
+      vendedorNome: p.vendedor_nome,
+      vendedorTelefone: p.vendedor_telefone,
+      valorDiaria: Number(p.valor_diaria),
+      quantidadeTotal: p.quantidade_total,
+      condicoesAdicionais: p.condicoes_adicionais || "",
+      contratoTexto: p.contrato_texto || "",
+      motivoReprovacao: p.motivo_reprovacao || null,
+      videoPath: p.video_path,
+      enviadoEm: Number(p.updated_at),
+      fotos: fotos.filter((f) => f.produto_id === p.id).map((f) => ({ id: f.id, path: f.arquivo_path })),
+    })),
+  });
+});
+
+router.post("/admin/:id/aprovar", requireAdmin, async (req, res) => {
+  const agora = Date.now();
+  const { rows } = await pool.query(
+    `UPDATE produtos SET status = 'publicado', aprovado_em = $2, motivo_reprovacao = NULL, updated_at = $2
+     WHERE id = $1 AND status IN ('em_analise','reprovado') RETURNING id`,
+    [req.params.id, agora]
+  );
+  if (!rows.length) return res.status(404).json({ error: "Produto não encontrado ou não está aguardando aprovação." });
+  res.json({ id: rows[0].id, status: "publicado" });
+});
+
+// Reprova um produto em análise ou tira do ar um já publicado — o motivo aparece pro fornecedor.
+router.post("/admin/:id/reprovar", requireAdmin, async (req, res) => {
+  const motivo = String(req.body?.motivo || "").trim();
+  if (!motivo) return res.status(400).json({ error: "Escreva o motivo — o fornecedor vai ver." });
+  const { rows } = await pool.query(
+    `UPDATE produtos SET status = 'reprovado', aprovado_em = NULL, motivo_reprovacao = $2, updated_at = $3
+     WHERE id = $1 AND status IN ('em_analise','publicado','pausado') RETURNING id`,
+    [req.params.id, motivo.slice(0, 500), Date.now()]
+  );
+  if (!rows.length) return res.status(404).json({ error: "Produto não encontrado." });
+  res.json({ id: rows[0].id, status: "reprovado" });
 });
 
 export default router;
