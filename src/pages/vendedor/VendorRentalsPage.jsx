@@ -67,14 +67,33 @@ export default function VendorRentalsPage() {
           {locacoesOrdenadas.map((l) => (
             <div key={l.id} className="bg-surface border border-border rounded-xl p-3">
               <div className="flex items-start justify-between gap-3 mb-2">
-                <div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-accent-dark">
+                    Pedido #{l.pedidoId} · {new Date(l.pedidoCriadoEm).toLocaleDateString("pt-BR")}
+                  </p>
                   <p className="font-semibold text-ink">{l.produtoTitulo}</p>
                   <p className="text-xs text-ink-muted">
-                    {l.quantidade}x · {l.dias}d · {formatMoney(l.valorTotal)} · {l.tipoEntregaIda === "entrega" ? "Entrega" : "Retirada"}
+                    {l.clienteNome ? `${l.clienteNome} · ` : ""}
+                    {l.quantidade}x · {l.dias} dia{l.dias > 1 ? "s" : ""} · {l.tipoEntregaIda === "entrega" ? "Entrega" : "Retirada"}
                   </p>
                   {l.enderecoEntrega && <p className="text-xs text-ink-muted">Entregar em: {l.enderecoEntrega}</p>}
                 </div>
                 <RentalStatusBadge status={l.status} />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-xs bg-bg rounded-lg p-2 mb-2">
+                <div>
+                  <p className="text-ink-muted">Aluguel</p>
+                  <p className="font-semibold text-ink">{formatMoney(l.valorAluguel)}</p>
+                </div>
+                <div>
+                  <p className="text-ink-muted">Comissão ({l.comissaoPercentual}%)</p>
+                  <p className="font-semibold text-ink">− {formatMoney(l.valorComissao)}</p>
+                </div>
+                <div>
+                  <p className="text-ink-muted">Você recebe</p>
+                  <p className="font-bold text-secondary">{formatMoney(l.valorAReceber)}</p>
+                </div>
               </div>
 
               {l.recebimentoAvariaReportada && (
