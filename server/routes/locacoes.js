@@ -519,9 +519,29 @@ router.post("/webhook/asaas", async (req, res) => {
 // que está sendo enviado, com o mesmo valor, e — quando o Asaas informa o
 // titular da chave — com o CPF/CNPJ do fornecedor. Qualquer outra coisa é
 // recusada (e o dinheiro não sai).
+// Repasse da transferência perguntada: pela referência do PLOC
+// (externalReference) ou, se ela não vier, pelo id da transferência já gravado.
+async function repasseDaValidacao(t) {
+  const porReferencia = asaas.repasseDaReferencia(t?.externalReference);
+  if (porReferencia) return porReferencia;
+  if (!t?.id) return null;
+  const { rows } = await pool.query(`SELECT id FROM repasses WHERE provider_transfer_id = $1`, [String(t.id)]);
+  return rows[0]?.id || null;
+}
+
 router.post("/webhook/asaas/validacao-saque", async (req, res) => {
   if (!asaas.avisoAutenticado(req.get("asaas-access-token"))) {
     console.warn("Validação de saque do Asaas sem o token certo — recusada.");
+    // Deixa a causa visível no admin (texto fixo: o pedido não é confiável).
+    const repasseId = await repasseDaValidacao(req.body?.transfer).catch(() => null);
+    if (repasseId) {
+      await pool
+        .query(`UPDATE repasses SET erro = $2 WHERE id = $1 AND status = 'processando'`, [
+          repasseId,
+          "Recusado: o token da validação de saque cadastrado no Asaas é diferente do ASAAS_WEBHOOK_TOKEN da Railway.",
+        ])
+        .catch(() => {});
+    }
     return res.status(401).json({ status: "REFUSED", refuseReason: "Token inválido." });
   }
   const recusar = async (motivo, repasseId) => {
@@ -537,7 +557,7 @@ router.post("/webhook/asaas/validacao-saque", async (req, res) => {
   try {
     const t = req.body?.transfer;
     if (req.body?.type !== "TRANSFER" || !t) return recusar("operação que não é repasse do PLOC");
-    const repasseId = asaas.repasseDaReferencia(t.externalReference);
+    const repasseId = await repasseDaValidacao(t);
     if (!repasseId) return recusar("transferência não foi pedida pelo PLOC");
 
     const { rows } = await pool.query(
