@@ -79,6 +79,25 @@ router.get("/:id", async (req, res) => {
   });
 });
 
+// CPF (11) ou CNPJ (14) com dígitos verificadores corretos.
+export function cpfCnpjValido(valor) {
+  const d = String(valor || "").replace(/\D/g, "");
+  if (!/^(\d{11}|\d{14})$/.test(d) || /^(\d)\1+$/.test(d)) return false;
+  const dv = (base, pesos) => {
+    const soma = pesos.reduce((s, p, i) => s + Number(base[i]) * p, 0);
+    const r = soma % 11;
+    return r < 2 ? 0 : 11 - r;
+  };
+  if (d.length === 11) {
+    const p1 = [10, 9, 8, 7, 6, 5, 4, 3, 2];
+    const p2 = [11, 10, 9, 8, 7, 6, 5, 4, 3, 2];
+    return dv(d, p1) === Number(d[9]) && dv(d, p2) === Number(d[10]);
+  }
+  const p1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  const p2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  return dv(d, p1) === Number(d[12]) && dv(d, p2) === Number(d[13]);
+}
+
 function horarioFuncionamentoValido(horario) {
   if (!Array.isArray(horario) || horario.length !== 7) return false;
   const horaValida = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -102,9 +121,18 @@ router.patch("/:id", requireVendedorDonoOuAdmin, async (req, res) => {
     chavePix,
     chavePixTipo,
     horarioFuncionamento,
+    cpfCnpj,
   } = req.body || {};
   const sets = [];
   const params = [];
+
+  // CPF/CNPJ só o admin muda: é com ele que o repasse confere o dono da chave PIX.
+  if (cpfCnpj !== undefined) {
+    if (req.user.role !== "admin") return res.status(403).json({ error: "Para alterar o CPF/CNPJ, fale com a PLOC." });
+    if (!cpfCnpjValido(cpfCnpj)) return res.status(400).json({ error: "CPF/CNPJ inválido — confira os números." });
+    params.push(String(cpfCnpj).trim());
+    sets.push(`cpf_cnpj = $${params.length}`);
+  }
 
   if (nomeFantasia !== undefined) {
     params.push(nomeFantasia);

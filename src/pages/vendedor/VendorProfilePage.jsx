@@ -26,6 +26,7 @@ const REPASSE_STATUS_LABEL = {
 
 export default function VendorProfilePage({ vendedorId }) {
   const [form, setForm] = useState(null);
+  const [cpfCnpj, setCpfCnpj] = useState("");
   const [endereco, setEndereco] = useState(null);
   const [raioEntregaKm, setRaioEntregaKm] = useState(null);
   const [horarioFuncionamento, setHorarioFuncionamento] = useState(null);
@@ -37,6 +38,7 @@ export default function VendorProfilePage({ vendedorId }) {
     apiJson("/vendedores/me")
       .then((v) => {
         setForm({ nomeFantasia: v.nomeFantasia, telefone: v.telefone, chavePix: v.chavePix || "", chavePixTipo: v.chavePixTipo || "" });
+        setCpfCnpj(v.cpfCnpj || "");
         setEndereco({ endereco: v.enderecoRetirada, lat: v.enderecoLat, lng: v.enderecoLng, bairro: v.enderecoBairro });
         setRaioEntregaKm(v.raioEntregaKm);
         setHorarioFuncionamento(v.horarioFuncionamento || horarioFuncionamentoPadrao());
@@ -97,6 +99,11 @@ export default function VendorProfilePage({ vendedorId }) {
             <span className="block text-sm font-semibold text-ink mb-1">Nome fantasia</span>
             <input className={inputClass} value={form.nomeFantasia} onChange={(e) => update("nomeFantasia", e.target.value)} />
           </label>
+          <div>
+            <span className="block text-sm font-semibold text-ink mb-1">CPF/CNPJ</span>
+            <p className={`${inputClass} bg-bg text-ink-muted`}>{cpfCnpj || "—"}</p>
+            <p className="text-xs text-ink-muted mt-1">Para alterar, fale com a PLOC.</p>
+          </div>
           <label className="block">
             <span className="block text-sm font-semibold text-ink mb-1">Telefone</span>
             <input className={inputClass} value={form.telefone} onChange={(e) => update("telefone", e.target.value)} />
@@ -119,6 +126,10 @@ export default function VendorProfilePage({ vendedorId }) {
               </select>
             </label>
           </div>
+
+          <p className="text-xs text-ink-muted -mt-1">
+            A chave PIX precisa estar no mesmo CPF/CNPJ do seu cadastro — senão o repasse é recusado por segurança.
+          </p>
 
           <div>
             <span className="block text-sm font-semibold text-ink mb-1">Dias e horários de despacho</span>
