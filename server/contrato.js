@@ -11,6 +11,7 @@ export const SQL_PRODUTO_CONTRATO = `
 // Plataforma + aceite. Ver contratosModelo.js.
 export function montarContratoDoItem({
   produto,
+  descontoItem = 0,
   quantidade,
   dias,
   cliente,
@@ -40,6 +41,7 @@ export function montarContratoDoItem({
     },
     dias,
     valorTotal: Math.round(valorDiaria * dias * quantidade * 100) / 100,
+    desconto: Number(descontoItem) || 0,
     entrega: tipoEntregaIda === "entrega",
     buscaAgendada: tipoEntregaVolta === "busca_agendada",
     enderecoEntrega,

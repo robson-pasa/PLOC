@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, Clock } from "lucide-react";
+import { ArrowLeft, Clock, TicketPercent, X } from "lucide-react";
 import { apiJson, postJson, formatMoney, setToken, decodeToken, formatarPrevisaoDespacho } from "../../api.js";
 import ContractAcceptBox from "../../components/ContractAcceptBox.jsx";
 import AddressAutocomplete from "../../components/AddressAutocomplete.jsx";
@@ -52,6 +52,13 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
   const [otpSimulado, setOtpSimulado] = useState("");
 
   const [formaPagamento, setFormaPagamento] = useState("pix");
+
+  // Cupom: o servidor confere o código e calcula o desconto (e confere de novo ao pagar).
+  const [cupomAberto, setCupomAberto] = useState(false);
+  const [cupomDigitado, setCupomDigitado] = useState("");
+  const [cupom, setCupom] = useState(null); // { codigo, resumo, desconto }
+  const [cupomErro, setCupomErro] = useState("");
+  const [aplicandoCupom, setAplicandoCupom] = useState(false);
 
   const [erro, setErro] = useState("");
   const [loading, setLoading] = useState(false);
@@ -106,12 +113,13 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
         clienteRg,
         clienteEndereco,
         clienteEmail,
+        cupomCodigo: cupom?.codigo || undefined,
       })
         .then((r) => setContratos(r.contratos || {}))
         .catch(() => {});
     }, 500);
     return () => clearTimeout(t);
-  }, [carrinho, dias, tipoEntregaIda, tipoEntregaVolta, precisaEndereco, endereco, clienteNomeCompleto, clienteCpf, clienteRg, clienteEndereco, clienteEmail, auth.role]);
+  }, [carrinho, dias, tipoEntregaIda, tipoEntregaVolta, precisaEndereco, endereco, clienteNomeCompleto, clienteCpf, clienteRg, clienteEndereco, clienteEmail, auth.role, cupom?.codigo]);
 
   useEffect(() => {
     if (!precisaEndereco || !endereco?.lat) {
@@ -138,7 +146,42 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
 
   const totalProdutos = carrinho.itens.reduce((s, i) => s + i.valorDiaria * i.quantidade, 0) * dias;
   const totalFrete = frete?.valorFreteTotal || 0;
-  const totalGeral = totalProdutos + totalFrete;
+  const desconto = cupom?.desconto || 0;
+  const totalGeral = Math.round((totalProdutos - desconto + totalFrete) * 100) / 100;
+
+  async function conferirCupom(codigo) {
+    return postJson("/checkout/cupom", {
+      codigo,
+      itens: carrinho.itens.map((i) => ({ produtoId: i.produtoId, quantidade: i.quantidade })),
+      dias,
+      valorFrete: totalFrete,
+    });
+  }
+
+  async function aplicarCupom() {
+    setCupomErro("");
+    setAplicandoCupom(true);
+    try {
+      setCupom(await conferirCupom(cupomDigitado));
+    } catch (err) {
+      setCupom(null);
+      setCupomErro(err.message || "Cupom inválido.");
+    } finally {
+      setAplicandoCupom(false);
+    }
+  }
+
+  // Dias, itens ou frete mudaram: recalcula o desconto do cupom já aplicado.
+  useEffect(() => {
+    if (!cupom) return;
+    conferirCupom(cupom.codigo)
+      .then(setCupom)
+      .catch((err) => {
+        setCupom(null);
+        setCupomErro(err.message);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dias, totalFrete, carrinho]);
   const todosContratosAceitos = carrinho.itens.every((i) => aceitos[i.produtoId]);
 
   async function solicitarCodigo() {
@@ -201,6 +244,7 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
         clienteRg: clienteRg || undefined,
         clienteEndereco,
         contratoAceito: aceitos,
+        cupomCodigo: cupom?.codigo || undefined,
         formaPagamento,
         dadosCartao: formaPagamento === "cartao" ? dadosCartao : undefined,
       });
@@ -371,6 +415,58 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
         </section>
       )}
 
+      <section className="space-y-2">
+        {cupom ? (
+          <div className="flex items-center justify-between gap-2 bg-secondary-light rounded-lg px-3 py-2 text-sm">
+            <span className="inline-flex items-center gap-1.5 text-secondary font-semibold min-w-0">
+              <TicketPercent size={16} className="shrink-0" />
+              <span className="truncate">
+                {cupom.codigo} — {cupom.resumo}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setCupom(null);
+                setCupomDigitado("");
+              }}
+              className="text-ink-muted hover:text-ink shrink-0"
+              aria-label="Remover cupom"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        ) : !cupomAberto ? (
+          <button
+            type="button"
+            onClick={() => setCupomAberto(true)}
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent-dark"
+          >
+            <TicketPercent size={16} /> Tem um cupom de desconto?
+          </button>
+        ) : (
+          <div className="flex gap-2">
+            <input
+              className={inputClass}
+              placeholder="Código do cupom"
+              value={cupomDigitado}
+              onChange={(e) => setCupomDigitado(e.target.value.toUpperCase())}
+              autoCapitalize="characters"
+              autoComplete="off"
+            />
+            <button
+              type="button"
+              onClick={aplicarCupom}
+              disabled={aplicandoCupom || !cupomDigitado.trim()}
+              className="shrink-0 px-4 py-2 rounded-lg bg-accent text-white text-sm font-semibold disabled:opacity-50"
+            >
+              {aplicandoCupom ? "..." : "Aplicar"}
+            </button>
+          </div>
+        )}
+        {cupomErro && !cupom && <p className="text-sm text-danger">{cupomErro}</p>}
+      </section>
+
       <section className="space-y-3">
         <p className="text-sm font-semibold text-ink-muted">Pagamento</p>
         <div className="flex gap-2">
@@ -403,6 +499,12 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
           <span>Produtos ({dias} dia{dias > 1 ? "s" : ""})</span>
           <span>{formatMoney(totalProdutos)}</span>
         </div>
+        {desconto > 0 && (
+          <div className="flex justify-between text-sm text-secondary font-semibold">
+            <span>Cupom {cupom.codigo}</span>
+            <span>− {formatMoney(desconto)}</span>
+          </div>
+        )}
 
         <div className="flex justify-between text-sm text-ink-muted">
           <span>Frete {freteLoading && "(calculando...)"}</span>

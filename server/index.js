@@ -12,6 +12,7 @@ import checkoutRoutes from "./routes/checkout.js";
 import locacoesRoutes, { iniciarAcompanhamentoDeRepasses } from "./routes/locacoes.js";
 import adminConfigRoutes from "./routes/admin-config.js";
 import uploadsRoutes from "./routes/uploads.js";
+import cuponsRoutes from "./routes/cupons.js";
 
 // Rotas async sem try/catch rejeitam sem handler quando uma query falha (ex.: instabilidade
 // de conexão com o banco) — sem isso, o processo inteiro cai a cada soluço de rede.
@@ -21,6 +22,9 @@ process.on("unhandledRejection", (err) => {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
+// Atrás do proxy da Railway: req.ip passa a ser o IP real do cliente (usado
+// no limite de tentativas de cupom).
+app.set("trust proxy", 1);
 
 // Guarda o corpo cru da requisição: a assinatura do webhook da Transfeera é
 // calculada sobre o texto exato recebido (não sobre o JSON reserializado).
@@ -41,6 +45,7 @@ app.use("/api/checkout", checkoutRoutes);
 app.use("/api/locacoes", locacoesRoutes);
 app.use("/api/admin-config", adminConfigRoutes);
 app.use("/api/uploads", uploadsRoutes);
+app.use("/api/cupons", cuponsRoutes);
 
 const distDir = path.join(__dirname, "..", "dist");
 app.use(express.static(distDir));

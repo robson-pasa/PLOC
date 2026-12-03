@@ -28,7 +28,7 @@ const ITEM_SELECT = `
   li.recebimento_avaria_reportada, li.recebimento_avaria_descricao, li.recebimento_avaria_reportada_em,
   p.titulo AS produto_titulo, pe.tipo_entrega_ida, pe.tipo_entrega_volta, pe.endereco_entrega,
   pe.valor_total, pe.valor_frete_ida, pe.valor_frete_volta, pe.status AS pedido_status, pe.created_at AS pedido_created_at,
-  pe.comissao_percentual_aplicada,
+  pe.comissao_percentual_aplicada, li.desconto_valor, pe.cupom_repassa_fornecedor,
   (SELECT json_agg(json_build_object('id', f.id, 'path', f.arquivo_path) ORDER BY f.criado_em)
      FROM locacao_fotos f WHERE f.locacao_item_id = li.id AND f.tipo = 'recebimento') AS fotos_recebimento,
   (SELECT json_agg(json_build_object('id', f.id, 'path', f.arquivo_path) ORDER BY f.criado_em)
@@ -38,15 +38,26 @@ const ITEM_SELECT = `
 `;
 
 // Valor do aluguel deste item e a parte do fornecedor (sem frete, que é
-// repassado à parte) — o mesmo cálculo do repasse na devolução.
-function valoresDoItem(valorDiaria, dias, quantidade, comissaoPercentual) {
+// repassado à parte) — o mesmo cálculo do repasse na devolução. Cupom com
+// "repassar ao fornecedor": ele recebe a parte dele menos o desconto do item;
+// sem repasse, a PLOC absorve e ele recebe integral.
+function valoresDoItem(valorDiaria, dias, quantidade, comissaoPercentual, descontoItem = 0, repassaDesconto = false) {
   const aluguel = Math.round(Number(valorDiaria) * dias * quantidade * 100) / 100;
   const comissao = Math.round(aluguel * (Number(comissaoPercentual) / 100) * 100) / 100;
-  return { aluguel, comissao, aReceber: Math.round((aluguel - comissao) * 100) / 100 };
+  const descontoFornecedor = repassaDesconto ? Number(descontoItem) || 0 : 0;
+  const aReceber = Math.max(0, Math.round((aluguel - comissao - descontoFornecedor) * 100) / 100);
+  return { aluguel, comissao, descontoFornecedor, aReceber };
 }
 
 function rowToItem(r) {
-  const valores = valoresDoItem(r.valor_diaria_aplicada, r.dias, r.quantidade, r.comissao_percentual_aplicada);
+  const valores = valoresDoItem(
+    r.valor_diaria_aplicada,
+    r.dias,
+    r.quantidade,
+    r.comissao_percentual_aplicada,
+    r.desconto_valor,
+    r.cupom_repassa_fornecedor
+  );
   return {
     id: r.id,
     pedidoId: r.pedido_id,
@@ -82,6 +93,7 @@ function rowToItem(r) {
     comissaoPercentual: Number(r.comissao_percentual_aplicada),
     valorAluguel: valores.aluguel,
     valorComissao: valores.comissao,
+    valorDescontoCupom: valores.descontoFornecedor,
     valorAReceber: valores.aReceber,
   };
 }
@@ -308,7 +320,8 @@ router.post("/:id/confirmar-retirada", requireVendedor, async (req, res) => {
 
 router.post("/:id/confirmar-devolucao", requireVendedor, async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT li.id, li.pedido_id, li.valor_diaria_aplicada, li.dias, li.quantidade, pe.comissao_percentual_aplicada
+    `SELECT li.id, li.pedido_id, li.valor_diaria_aplicada, li.dias, li.quantidade, li.desconto_valor,
+            pe.comissao_percentual_aplicada, pe.cupom_repassa_fornecedor
      FROM locacao_itens li JOIN pedidos pe ON pe.id = li.pedido_id
      WHERE li.id = $1 AND li.vendedor_id = $2 AND li.status IN ('em_locacao','devolucao_solicitada')`,
     [req.params.id, req.user.id]
@@ -324,7 +337,14 @@ router.post("/:id/confirmar-devolucao", requireVendedor, async (req, res) => {
 
   // Repasse é só sobre o aluguel DESTE item (um pedido pode ter vários, cada um devolvido na sua vez) —
   // o frete é repassado à parte, manualmente, pelo admin a quem entregou.
-  const { aReceber } = valoresDoItem(item.valor_diaria_aplicada, item.dias, item.quantidade, item.comissao_percentual_aplicada);
+  const { aReceber } = valoresDoItem(
+    item.valor_diaria_aplicada,
+    item.dias,
+    item.quantidade,
+    item.comissao_percentual_aplicada,
+    item.desconto_valor,
+    item.cupom_repassa_fornecedor
+  );
 
   await pool.query(
     `INSERT INTO repasses (vendedor_id, pedido_id, valor, status, created_at) VALUES ($1,$2,$3,'pendente',$4)`,

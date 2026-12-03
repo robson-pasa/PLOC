@@ -263,7 +263,9 @@ LOCADORA: ${d.nome}, CPF/CNPJ ${d.documento}, endereço ${d.endereco}, tel./What
 LOCATÁRIO(A): ${l.nome}, CPF/CNPJ ${l.documento}${l.rg ? `, RG ${l.rg}` : ""}, endereço ${l.endereco}, tel./WhatsApp ${l.telefone}${l.email ? `, e-mail ${l.email}` : ""}.
 BEM: ${p.quantidade} × ${p.titulo}.
 PERÍODO: ${plural(c.dias, "dia")}, contados da ${c.entrega ? "entrega" : "retirada"} do bem (data registrada na plataforma).
-VALOR: ${dinheiro(c.valorTotal)} (diária de ${dinheiro(p.valorDiaria)} × ${plural(c.dias, "dia")} × ${plural(p.quantidade, "unidade")}), pago antecipadamente pela plataforma; frete, quando houver, cobrado à parte.
+VALOR: ${dinheiro(c.valorTotal)} (diária de ${dinheiro(p.valorDiaria)} × ${plural(c.dias, "dia")} × ${plural(p.quantidade, "unidade")})${
+    c.desconto ? `, com desconto de cupom de ${dinheiro(c.desconto)}: ${dinheiro(c.valorTotal - c.desconto)}` : ""
+  }, pago antecipadamente pela plataforma; frete, quando houver, cobrado à parte.
 RETIRADA/ENTREGA: ${ida}. DEVOLUÇÃO: ${volta}.
 LOCAL DE USO: ${localDeUso}.
 VALOR DE REPOSIÇÃO: ${p.valorReposicao ? `${dinheiro(p.valorReposicao)} por unidade` : "não informado (vale o valor de mercado de bem equivalente)"}. DIÁRIA PARA LUCROS CESSANTES: ${dinheiro(p.valorDiaria)}.

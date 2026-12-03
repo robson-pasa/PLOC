@@ -209,6 +209,26 @@ export async function initDb() {
   await pool.query(`ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS cliente_rg TEXT;`);
   await pool.query(`ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS cliente_email TEXT;`);
 
+  // Cupons de desconto (ver cupons.js).
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS cupons (
+      id SERIAL PRIMARY KEY,
+      codigo TEXT NOT NULL UNIQUE,
+      descricao TEXT,
+      tipo TEXT NOT NULL CHECK (tipo IN ('percentual','valor')),
+      valor NUMERIC(10,2) NOT NULL CHECK (valor > 0),
+      uso TEXT NOT NULL CHECK (uso IN ('unico','continuo')),
+      repassar_fornecedor BOOLEAN NOT NULL DEFAULT false,
+      ativo BOOLEAN NOT NULL DEFAULT true,
+      revogado_em BIGINT,
+      created_at BIGINT NOT NULL
+    );
+  `);
+  await pool.query(`ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS cupom_id INTEGER REFERENCES cupons(id);`);
+  await pool.query(`ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS desconto_valor NUMERIC(10,2) NOT NULL DEFAULT 0;`);
+  await pool.query(`ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS cupom_repassa_fornecedor BOOLEAN NOT NULL DEFAULT false;`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_pedidos_cupom ON pedidos (cupom_id);`);
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS locacao_itens (
       id SERIAL PRIMARY KEY,
@@ -247,6 +267,8 @@ export async function initDb() {
   await pool.query(`ALTER TABLE locacao_itens ADD COLUMN IF NOT EXISTS recebimento_avaria_reportada BOOLEAN NOT NULL DEFAULT false;`);
   await pool.query(`ALTER TABLE locacao_itens ADD COLUMN IF NOT EXISTS recebimento_avaria_descricao TEXT;`);
   await pool.query(`ALTER TABLE locacao_itens ADD COLUMN IF NOT EXISTS recebimento_avaria_reportada_em BIGINT;`);
+  // Parte do desconto do cupom que cabe a este item (proporcional ao aluguel).
+  await pool.query(`ALTER TABLE locacao_itens ADD COLUMN IF NOT EXISTS desconto_valor NUMERIC(10,2) NOT NULL DEFAULT 0;`);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS locacao_fotos (

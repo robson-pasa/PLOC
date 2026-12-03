@@ -81,7 +81,7 @@ export default function VendorRentalsPage() {
                 <RentalStatusBadge status={l.status} />
               </div>
 
-              <div className="grid grid-cols-3 gap-2 text-xs bg-bg rounded-lg p-2 mb-2">
+              <div className={`grid ${l.valorDescontoCupom ? "grid-cols-4" : "grid-cols-3"} gap-2 text-xs bg-bg rounded-lg p-2 mb-2`}>
                 <div>
                   <p className="text-ink-muted">Aluguel</p>
                   <p className="font-semibold text-ink">{formatMoney(l.valorAluguel)}</p>
@@ -90,6 +90,12 @@ export default function VendorRentalsPage() {
                   <p className="text-ink-muted">Comissão ({l.comissaoPercentual}%)</p>
                   <p className="font-semibold text-ink">− {formatMoney(l.valorComissao)}</p>
                 </div>
+                {l.valorDescontoCupom > 0 && (
+                  <div>
+                    <p className="text-ink-muted">Cupom</p>
+                    <p className="font-semibold text-ink">− {formatMoney(l.valorDescontoCupom)}</p>
+                  </div>
+                )}
                 <div>
                   <p className="text-ink-muted">Você recebe</p>
                   <p className="font-bold text-secondary">{formatMoney(l.valorAReceber)}</p>

@@ -6,6 +6,15 @@ import { montarContratoDoItem, SQL_PRODUTO_CONTRATO } from "../contrato.js";
 import * as pagamento from "../providers/pagamento.js";
 import { aplicarStatusPagamento, buscarPagamentoPorProviderPaymentId } from "../pagamentoStatus.js";
 import { webhookAssinadoCorretamente } from "../providers/mercadopago.js";
+import {
+  buscarCupomValido,
+  calcularDesconto,
+  distribuirDesconto,
+  descricaoDoCupom,
+  bloqueadoPorTentativas,
+  registrarTentativaErrada,
+  liberarCupomDePedidosAnteriores,
+} from "../cupons.js";
 
 const RESERVA_TTL_MS = 15 * 60 * 1000;
 
@@ -34,6 +43,7 @@ router.post("/", requireCliente, async (req, res) => {
     contratoAceito, // { [produtoId]: true }
     formaPagamento,
     dadosCartao,
+    cupomCodigo,
   } = req.body || {};
 
   if (!Array.isArray(itens) || !itens.length || !dias) {
@@ -53,6 +63,9 @@ router.post("/", requireCliente, async (req, res) => {
   }
   if (!["pix", "cartao"].includes(formaPagamento)) {
     return res.status(400).json({ error: "Escolha a forma de pagamento." });
+  }
+  if (cupomCodigo && bloqueadoPorTentativas(req.ip)) {
+    return res.status(429).json({ error: "Muitas tentativas de cupom. Tente de novo mais tarde." });
   }
 
   const client = await pool.connect();
@@ -168,7 +181,26 @@ router.post("/", requireCliente, async (req, res) => {
     );
     const valorFreteIda = freteIda.valor;
     const valorFreteVolta = freteVolta.valor;
-    const valorTotal = Math.round((valorProdutos + valorFreteIda + valorFreteVolta) * 100) / 100;
+
+    // Cupom: conferido de novo aqui, com a linha travada (dois pedidos ao mesmo tempo não usam o mesmo cupom único).
+    let cupom = null;
+    let desconto = 0;
+    if (cupomCodigo) {
+      try {
+        cupom = await buscarCupomValido(client, cupomCodigo, { lock: true, clienteId: req.user.id });
+      } catch (e) {
+        if (e.status === 404) registrarTentativaErrada(req.ip);
+        throw httpError(e.status || 400, e.message);
+      }
+      await liberarCupomDePedidosAnteriores(client, cupom, req.user.id);
+      desconto = calcularDesconto(cupom, valorProdutos, valorFreteIda + valorFreteVolta);
+    }
+    const descontosItens = distribuirDesconto(
+      desconto,
+      itens.map((i) => Number(produtosPorId.get(i.produtoId).valor_diaria) * dias * i.quantidade)
+    );
+
+    const valorTotal = Math.round((valorProdutos - desconto + valorFreteIda + valorFreteVolta) * 100) / 100;
     const now = Date.now();
 
     const { rows: pedidoRows } = await client.query(
@@ -176,8 +208,9 @@ router.post("/", requireCliente, async (req, res) => {
          cliente_id, vendedor_id, status, forma_pagamento, valor_produtos, valor_frete_ida, valor_frete_volta,
          valor_total, comissao_percentual_aplicada, tipo_entrega_ida, tipo_entrega_volta,
          endereco_entrega, endereco_entrega_lat, endereco_entrega_lng, cliente_nome_completo, cliente_cpf,
-         reservado_expira_em, created_at, updated_at, cliente_endereco, cliente_rg, cliente_email
-       ) VALUES ($1,$2,'aguardando_pagamento',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$17,$18,$19,$20)
+         reservado_expira_em, created_at, updated_at, cliente_endereco, cliente_rg, cliente_email,
+         cupom_id, desconto_valor, cupom_repassa_fornecedor
+       ) VALUES ($1,$2,'aguardando_pagamento',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$17,$18,$19,$20,$21,$22,$23)
        RETURNING id`,
       [
         req.user.id,
@@ -200,6 +233,9 @@ router.post("/", requireCliente, async (req, res) => {
         clienteEndereco.trim(),
         clienteRg || null,
         clienteEmail || null,
+        cupom?.id ?? null,
+        desconto,
+        !!cupom?.repassar_fornecedor,
       ]
     );
     const pedidoId = pedidoRows[0].id;
@@ -214,10 +250,12 @@ router.post("/", requireCliente, async (req, res) => {
       email: clienteEmail || null,
     };
 
-    for (const item of itens) {
+    for (const [indice, item] of itens.entries()) {
       const produto = produtosPorId.get(item.produtoId);
+      const descontoItem = descontosItens[indice];
       const contratoCompleto = montarContratoDoItem({
         produto,
+        descontoItem,
         quantidade: item.quantidade,
         dias,
         cliente,
@@ -230,9 +268,9 @@ router.post("/", requireCliente, async (req, res) => {
       await client.query(
         `INSERT INTO locacao_itens (
            pedido_id, produto_id, vendedor_id, quantidade, valor_diaria_aplicada, dias,
-           contrato_texto_snapshot, contrato_aceito_em, status, created_at, updated_at
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'aguardando_pagamento',$9,$9)`,
-        [pedidoId, item.produtoId, produto.vendedor_id, item.quantidade, produto.valor_diaria, dias, contratoCompleto, now, now]
+           contrato_texto_snapshot, contrato_aceito_em, status, created_at, updated_at, desconto_valor
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'aguardando_pagamento',$9,$9,$10)`,
+        [pedidoId, item.produtoId, produto.vendedor_id, item.quantidade, produto.valor_diaria, dias, contratoCompleto, now, now, descontoItem]
       );
     }
 
@@ -290,6 +328,7 @@ router.post("/", requireCliente, async (req, res) => {
       pedidoId,
       pagamentoId: pagamentoRows[0].id,
       valorTotal,
+      desconto,
       valorFreteIda,
       valorFreteVolta,
       freteIdaComposicao: freteIda,
@@ -306,6 +345,35 @@ router.post("/", requireCliente, async (req, res) => {
     res.status(status).json({ error: err.message || "Não foi possível concluir o checkout." });
   } finally {
     client.release();
+  }
+});
+
+// "Tem um cupom de desconto?" — confere o código e mostra o desconto. O
+// pedido confere de novo ao pagar (o cupom pode ter sido usado/revogado).
+router.post("/cupom", async (req, res) => {
+  if (bloqueadoPorTentativas(req.ip)) {
+    return res.status(429).json({ error: "Muitas tentativas de cupom. Tente de novo mais tarde." });
+  }
+  const { codigo, itens, dias, valorFrete } = req.body || {};
+  try {
+    const usuario = usuarioOpcional(req);
+    const cupom = await buscarCupomValido(pool, codigo, { clienteId: usuario?.role === "cliente" ? usuario.id : null });
+    const diasNum = Math.max(1, Number(dias) || 1);
+    const ids = (Array.isArray(itens) ? itens : []).map((i) => Number(i.produtoId));
+    const { rows } = await pool.query(`SELECT id, valor_diaria FROM produtos WHERE id = ANY($1::int[]) AND status = 'publicado'`, [ids]);
+    const preco = new Map(rows.map((p) => [p.id, Number(p.valor_diaria)]));
+    const valorProdutos = (itens || []).reduce(
+      (s, i) => s + (preco.get(Number(i.produtoId)) || 0) * diasNum * Math.max(1, Number(i.quantidade) || 1),
+      0
+    );
+    res.json({
+      codigo: cupom.codigo,
+      resumo: descricaoDoCupom(cupom),
+      desconto: calcularDesconto(cupom, valorProdutos, Number(valorFrete) || 0),
+    });
+  } catch (e) {
+    if (e.status === 404) registrarTentativaErrada(req.ip);
+    res.status(e.status || 500).json({ error: e.message || "Não foi possível conferir o cupom." });
   }
 });
 
@@ -333,8 +401,19 @@ router.get("/meus-dados", requireCliente, async (req, res) => {
 // Prévia do contrato de cada item, com os dados que o cliente já digitou no
 // checkout — o texto oficial é montado de novo no POST / com os mesmos dados.
 router.post("/contrato-preview", async (req, res) => {
-  const { itens, dias, tipoEntregaIda, tipoEntregaVolta, enderecoEntrega, clienteNomeCompleto, clienteCpf, clienteRg, clienteEndereco, clienteEmail } =
-    req.body || {};
+  const {
+    itens,
+    dias,
+    tipoEntregaIda,
+    tipoEntregaVolta,
+    enderecoEntrega,
+    clienteNomeCompleto,
+    clienteCpf,
+    clienteRg,
+    clienteEndereco,
+    clienteEmail,
+    cupomCodigo,
+  } = req.body || {};
   if (!Array.isArray(itens) || !itens.length || itens.length > 20) return res.status(400).json({ error: "Informe os itens." });
   const diasNum = Math.max(1, Math.min(365, Number(dias) || 1));
 
@@ -353,12 +432,27 @@ router.post("/contrato-preview", async (req, res) => {
     telefone = c[0]?.telefone || null;
   }
 
+  // Desconto do cupom (se válido) distribuído entre os itens, como no pedido.
+  const itensValidos = itens.filter((i) => porId.get(Number(i.produtoId)));
+  const alugueis = itensValidos.map(
+    (i) => Number(porId.get(Number(i.produtoId)).valor_diaria) * diasNum * Math.max(1, Number(i.quantidade) || 1)
+  );
+  let descontos = alugueis.map(() => 0);
+  if (cupomCodigo) {
+    try {
+      const cupom = await buscarCupomValido(pool, cupomCodigo);
+      descontos = distribuirDesconto(calcularDesconto(cupom, alugueis.reduce((s, v) => s + v, 0)), alugueis);
+    } catch {
+      /* cupom inválido não impede a prévia */
+    }
+  }
+
   const contratos = {};
-  for (const item of itens) {
+  for (const [indice, item] of itensValidos.entries()) {
     const produto = porId.get(Number(item.produtoId));
-    if (!produto) continue;
     contratos[item.produtoId] = montarContratoDoItem({
       produto,
+      descontoItem: descontos[indice],
       quantidade: Math.max(1, Number(item.quantidade) || 1),
       dias: diasNum,
       cliente: {
