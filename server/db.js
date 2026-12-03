@@ -300,6 +300,12 @@ export async function initDb() {
   await pool.query(`ALTER TABLE repasses ADD COLUMN IF NOT EXISTS chave_pix_snapshot TEXT;`);
   await pool.query(`ALTER TABLE repasses ADD COLUMN IF NOT EXISTS chave_pix_tipo_snapshot TEXT;`);
   await pool.query(`ALTER TABLE repasses ADD COLUMN IF NOT EXISTS erro TEXT;`);
+  // Dono da chave PIX informado pelo Asaas na validação de saque, e a
+  // autorização do admin pra pagar mesmo com titular diferente (só depois de
+  // conferir na Receita que ele é sócio do CNPJ do fornecedor).
+  await pool.query(`ALTER TABLE repasses ADD COLUMN IF NOT EXISTS titular_chave_nome TEXT;`);
+  await pool.query(`ALTER TABLE repasses ADD COLUMN IF NOT EXISTS titular_chave_documento TEXT;`);
+  await pool.query(`ALTER TABLE repasses ADD COLUMN IF NOT EXISTS titular_autorizado TEXT;`);
   await pool.query(`ALTER TABLE repasses DROP CONSTRAINT IF EXISTS repasses_status_check;`);
   await pool.query(
     `ALTER TABLE repasses ADD CONSTRAINT repasses_status_check CHECK (status IN ('pendente','liberado','retido_disputa','processando','falhou'));`

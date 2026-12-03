@@ -10,6 +10,84 @@ const REPASSE_STATUS_LABEL = {
   retido_disputa: { texto: "Retido (disputa)", classe: "text-danger font-semibold" },
 };
 
+// Repasse recusado porque a chave PIX é de outra pessoa: confere na Receita se
+// ela é sócia/titular do CNPJ do fornecedor e, se for, permite liberar mesmo assim.
+function ConferirTitular({ repasse, onLiberado }) {
+  const [resultado, setResultado] = useState(null);
+  const [carregando, setCarregando] = useState(false);
+  const [erro, setErro] = useState("");
+
+  async function conferir() {
+    setErro("");
+    setCarregando(true);
+    try {
+      setResultado(await apiJson(`/locacoes/admin/repasses/${repasse.id}/conferir-titular`));
+    } catch (err) {
+      setErro(err.message);
+    } finally {
+      setCarregando(false);
+    }
+  }
+
+  async function liberarMesmoAssim() {
+    const r = resultado;
+    if (!window.confirm(`Enviar ${formatMoney(repasse.valor)} para a chave de ${r.titular.nome}, sócio(a) de ${r.empresa.razaoSocial}?`)) return;
+    setErro("");
+    setCarregando(true);
+    try {
+      await apiJson(`/locacoes/admin/repasses/${repasse.id}/autorizar-titular`, { method: "POST" });
+      await apiJson(`/locacoes/admin/repasses/${repasse.id}/liberar`, { method: "POST" }).catch(() => {});
+      onLiberado();
+    } catch (err) {
+      setErro(err.message);
+    } finally {
+      setCarregando(false);
+    }
+  }
+
+  return (
+    <div className="mt-2 text-xs space-y-2">
+      <p className="text-ink-muted">
+        Dono da chave PIX: <b className="text-ink">{repasse.titularChaveNome || "não informado"}</b>
+        {repasse.titularChaveDocumento ? ` (${repasse.titularChaveDocumento})` : ""} · cadastro do fornecedor:{" "}
+        {repasse.vendedorCpfCnpj}
+      </p>
+      {!resultado && (
+        <button
+          onClick={conferir}
+          disabled={carregando}
+          className="font-semibold px-3 py-1.5 rounded-lg border border-border text-ink disabled:opacity-50"
+        >
+          {carregando ? "Consultando a Receita..." : "Verificar se é sócio do CNPJ"}
+        </button>
+      )}
+      {resultado?.confere && (
+        <div className="bg-secondary-light rounded-lg p-2 space-y-1">
+          <p className="text-ink">
+            ✔ Conferido na Receita Federal: <b>{resultado.socio.nome}</b> — {resultado.socio.qualificacao} de{" "}
+            <b>{resultado.empresa.razaoSocial}</b> (CNPJ {resultado.empresa.cnpj}, {resultado.empresa.situacao}).
+          </p>
+          {resultado.socio.cpf && <p className="text-ink-muted">CPF na Receita: {resultado.socio.cpf}</p>}
+          {resultado.soPeloNome && (
+            <p className="text-accent-dark">Atenção: conferido só pelo nome (a Receita não mostra dígitos do CPF deste titular).</p>
+          )}
+          <button
+            onClick={liberarMesmoAssim}
+            disabled={carregando}
+            className="font-semibold px-3 py-1.5 rounded-lg bg-secondary text-white disabled:opacity-50"
+          >
+            {carregando ? "Enviando..." : "Liberar mesmo assim"}
+          </button>
+        </div>
+      )}
+      {resultado && !resultado.confere && (
+        <p className="text-danger">Não confere: {resultado.motivo} Ajuste o CPF/CNPJ ou a chave PIX no cadastro do fornecedor.</p>
+      )}
+      {erro && <p className="text-danger">{erro}</p>}
+    </div>
+  );
+}
+
 export default function AdminDamagesPage() {
   const [locacoes, setLocacoes] = useState([]);
   const [repasses, setRepasses] = useState([]);
@@ -219,6 +297,9 @@ export default function AdminDamagesPage() {
                       <AlertTriangle size={13} className="mt-0.5 shrink-0" />
                       {r.erro}
                     </p>
+                  )}
+                  {r.status === "falhou" && r.titularChaveDocumento && /outro titular/.test(r.erro || "") && (
+                    <ConferirTitular repasse={r} onLiberado={recarregar} />
                   )}
                 </div>
               );

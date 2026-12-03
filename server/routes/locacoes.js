@@ -7,6 +7,7 @@ import * as pagamento from "../providers/pagamento.js";
 import { aplicarStatusPagamento } from "../pagamentoStatus.js";
 import * as repasse from "../providers/repasse.js";
 import * as asaas from "../providers/asaas.js";
+import { titularEhSocioDoCnpj } from "../cnpj.js";
 import { registrarWebhook as registrarWebhookTransfeera, assinaturaWebhookValida } from "../providers/transfeera.js";
 
 const uploadFotos = multer({
@@ -561,7 +562,7 @@ router.post("/webhook/asaas/validacao-saque", async (req, res) => {
     if (!repasseId) return recusar("transferência não foi pedida pelo PLOC");
 
     const { rows } = await pool.query(
-      `SELECT r.id, r.valor, r.status, r.provider_transfer_id, v.cpf_cnpj
+      `SELECT r.id, r.valor, r.status, r.provider_transfer_id, r.titular_autorizado, v.cpf_cnpj
        FROM repasses r JOIN vendedores v ON v.id = r.vendedor_id WHERE r.id = $1`,
       [repasseId]
     );
@@ -575,7 +576,19 @@ router.post("/webhook/asaas/validacao-saque", async (req, res) => {
       return recusar(`valor ${t.value} diferente do repasse (${r.valor})`, repasseId);
     }
     if (asaas.documentoConfere(t.bankAccount?.cpfCnpj, r.cpf_cnpj) === false) {
-      return recusar("a chave PIX é de outro titular (CPF/CNPJ não bate com o do fornecedor)", repasseId);
+      // O admin pode ter autorizado este titular (sócio do CNPJ, conferido na Receita) — vale só pra ele.
+      const doc = String(t.bankAccount?.cpfCnpj || "").replace(/[^0-9*]/g, "");
+      if (!r.titular_autorizado || r.titular_autorizado !== doc) {
+        await pool
+          .query(`UPDATE repasses SET titular_chave_nome = $2, titular_chave_documento = $3 WHERE id = $1`, [
+            repasseId,
+            t.bankAccount?.ownerName || null,
+            doc || null,
+          ])
+          .catch(() => {});
+        return recusar("a chave PIX é de outro titular (CPF/CNPJ não bate com o do fornecedor)", repasseId);
+      }
+      console.log(`Repasse ${repasseId}: titular diferente, mas autorizado pelo admin (sócio do CNPJ).`);
     }
     console.log(`Saque aprovado na validação (repasse ${repasseId}).`);
     return res.json({ status: "APPROVED" });
@@ -609,7 +622,8 @@ router.get("/admin/repasses", requireAdmin, async (req, res) => {
   await atualizarRepassesProcessando(10).catch(() => {});
   const { rows } = await pool.query(
     `SELECT r.id, r.vendedor_id, v.nome_fantasia AS vendedor_nome, v.chave_pix, v.chave_pix_tipo,
-            r.pedido_id, r.valor, r.status, r.liberado_em, r.created_at, r.erro
+            r.pedido_id, r.valor, r.status, r.liberado_em, r.created_at, r.erro,
+            r.titular_chave_nome, r.titular_chave_documento, r.titular_autorizado, v.cpf_cnpj AS vendedor_cpf_cnpj
      FROM repasses r JOIN vendedores v ON v.id = r.vendedor_id ORDER BY r.created_at DESC`
   );
   res.json(
@@ -625,8 +639,58 @@ router.get("/admin/repasses", requireAdmin, async (req, res) => {
       liberadoEm: r.liberado_em ? Number(r.liberado_em) : null,
       criadoEm: Number(r.created_at),
       erro: r.erro,
+      vendedorCpfCnpj: r.vendedor_cpf_cnpj,
+      titularChaveNome: r.titular_chave_nome,
+      titularChaveDocumento: r.titular_chave_documento,
+      titularAutorizado: !!r.titular_autorizado,
     }))
   );
+});
+
+// Chave PIX em nome de outra pessoa: confere na Receita (quadro de sócios)
+// se o dono da chave é sócio/titular do CNPJ do fornecedor.
+async function conferirTitularDoRepasse(id) {
+  const { rows } = await pool.query(
+    `SELECT r.titular_chave_nome, r.titular_chave_documento, v.cpf_cnpj
+     FROM repasses r JOIN vendedores v ON v.id = r.vendedor_id WHERE r.id = $1`,
+    [id]
+  );
+  if (!rows.length) return null;
+  const r = rows[0];
+  if (!r.titular_chave_documento) {
+    return { confere: false, motivo: "ainda não há dados do dono da chave — clique em \"Tentar de novo\" uma vez para o Asaas informar." };
+  }
+  const resultado = await titularEhSocioDoCnpj({
+    cnpj: r.cpf_cnpj,
+    titularNome: r.titular_chave_nome,
+    titularCpf: r.titular_chave_documento,
+  });
+  return { ...resultado, titular: { nome: r.titular_chave_nome, documento: r.titular_chave_documento } };
+}
+
+router.get("/admin/repasses/:id/conferir-titular", requireAdmin, async (req, res) => {
+  try {
+    const resultado = await conferirTitularDoRepasse(req.params.id);
+    if (!resultado) return res.status(404).json({ error: "Repasse não encontrado." });
+    res.json(resultado);
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message || "Não foi possível consultar a Receita." });
+  }
+});
+
+// Autoriza este repasse a ir pra chave do sócio — o servidor confere de novo
+// na Receita, não confia no que a tela mostrou.
+router.post("/admin/repasses/:id/autorizar-titular", requireAdmin, async (req, res) => {
+  try {
+    const resultado = await conferirTitularDoRepasse(req.params.id);
+    if (!resultado) return res.status(404).json({ error: "Repasse não encontrado." });
+    if (!resultado.confere) return res.status(400).json({ error: `Não autorizado: ${resultado.motivo}` });
+    await pool.query(`UPDATE repasses SET titular_autorizado = titular_chave_documento WHERE id = $1`, [req.params.id]);
+    console.log(`Repasse ${req.params.id}: admin autorizou titular ${resultado.titular.nome} (sócio de ${resultado.empresa.razaoSocial}).`);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message || "Não foi possível autorizar." });
+  }
 });
 
 router.get("/admin/repasses/saldo", requireAdmin, async (req, res) => {
