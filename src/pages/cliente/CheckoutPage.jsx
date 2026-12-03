@@ -71,6 +71,21 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
     apiJson("/admin-config/publicas").then(setConfig).catch(() => {});
   }, []);
 
+  // Cliente logado: já preenche com os dados do último pedido (tudo continua editável).
+  // Só completa campo vazio — não apaga o que a pessoa já digitou.
+  useEffect(() => {
+    if (!clienteVerificado) return;
+    apiJson("/checkout/meus-dados")
+      .then((d) => {
+        setClienteNomeCompleto((v) => v || d.nomeCompleto);
+        setClienteCpf((v) => v || d.cpf);
+        setClienteEmail((v) => v || d.email);
+        setClienteRg((v) => v || d.rg);
+        setClienteEndereco((v) => v || d.endereco);
+      })
+      .catch(() => {});
+  }, [clienteVerificado]);
+
   // Quem escolhe receber em casa normalmente mora lá — sugere o mesmo endereço no contrato.
   useEffect(() => {
     if (endereco?.endereco) setClienteEndereco((atual) => atual || endereco.endereco);

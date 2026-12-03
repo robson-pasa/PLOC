@@ -1,16 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
-import { apiJson, postJson, formatMoney, limparCarrinho } from "../../api.js";
+import { apiJson, postJson, formatMoney, limparCarrinho, setPagamentoPendente } from "../../api.js";
 import PixQrDisplay from "../../components/PixQrDisplay.jsx";
 
 const INTERVALO_POLLING_MS = 3000;
 
-export default function PaymentPage({ resultado, onConcluido }) {
+export default function PaymentPage({ resultado, onConcluido, onAlterarPedido }) {
   const [status, setStatus] = useState(resultado.status);
   const [provider, setProvider] = useState(null);
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState("");
   const intervaloRef = useRef(null);
+
+  // Pago ou recusado: não reabre mais este PIX ao recarregar a página.
+  useEffect(() => {
+    if (["aprovado", "pago", "recusado"].includes(status)) setPagamentoPendente(null);
+  }, [status]);
 
   useEffect(() => {
     apiJson("/admin-config/publicas")
@@ -100,7 +105,8 @@ export default function PaymentPage({ resultado, onConcluido }) {
             Aguardando confirmação — verificar agora
           </button>
           <p className="text-xs text-ink-muted mt-2 text-center">
-            Assim que o pagamento cair, esta tela confirma sozinha.
+            Assim que o pagamento cair, esta tela confirma sozinha. Pode ir ao app do banco e voltar — o pedido continua
+            aqui.
           </p>
         </>
       ) : (
@@ -116,6 +122,18 @@ export default function PaymentPage({ resultado, onConcluido }) {
             Pagamento simulado nesta fase — em produção, isso confirma sozinho quando o PIX cai.
           </p>
         </>
+      )}
+
+      {onAlterarPedido && (
+        <button
+          type="button"
+          onClick={() => {
+            if (window.confirm("Voltar ao checkout para alterar o pedido? Este PIX deixa de valer e será gerado outro.")) onAlterarPedido();
+          }}
+          className="w-full mt-6 text-sm text-ink-muted underline"
+        >
+          Alterar o pedido
+        </button>
       )}
     </div>
   );

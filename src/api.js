@@ -158,6 +158,40 @@ export function setLocalizacao(localizacao) {
   return localizacao;
 }
 
+// ---------- Pagamento pendente (PIX gerado, esperando o cliente pagar) ----------
+// Fica salvo no aparelho: se a página recarregar (o celular faz isso ao trocar
+// pro app do banco) ou o cliente voltar, o app reabre o mesmo QR Code em vez
+// de cair no checkout e gerar outro pedido.
+
+const PAGAMENTO_PENDENTE_KEY = "ploc_pagamento_pendente";
+
+export function getPagamentoPendente() {
+  try {
+    const p = JSON.parse(localStorage.getItem(PAGAMENTO_PENDENTE_KEY));
+    if (!p) return null;
+    if (p.expiraEm && p.expiraEm < Date.now()) {
+      localStorage.removeItem(PAGAMENTO_PENDENTE_KEY);
+      return null;
+    }
+    return p;
+  } catch {
+    return null;
+  }
+}
+
+export function setPagamentoPendente(resultado) {
+  try {
+    if (resultado) {
+      const expiraEm = resultado.expiraEm || Date.now() + 30 * 60 * 1000;
+      localStorage.setItem(PAGAMENTO_PENDENTE_KEY, JSON.stringify({ ...resultado, expiraEm }));
+    } else {
+      localStorage.removeItem(PAGAMENTO_PENDENTE_KEY);
+    }
+  } catch {
+    /* sem armazenamento (aba anônima etc.) — só não sobrevive a um recarregamento */
+  }
+}
+
 // ---------- Carrinho (client-side, um vendedor por vez) ----------
 
 export function getCarrinho() {

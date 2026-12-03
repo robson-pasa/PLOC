@@ -1,5 +1,14 @@
 import { useEffect, useState } from "react";
-import { getToken, setToken, decodeToken, getCarrinho, getLocalizacao, setLocalizacao } from "./api.js";
+import {
+  getToken,
+  setToken,
+  decodeToken,
+  getCarrinho,
+  getLocalizacao,
+  setLocalizacao,
+  getPagamentoPendente,
+  setPagamentoPendente,
+} from "./api.js";
 import Header from "./components/Header.jsx";
 
 import HomePage from "./pages/cliente/HomePage.jsx";
@@ -31,14 +40,15 @@ function initialAuth() {
 }
 
 export default function App() {
-  const [page, setPage] = useState("home");
+  // PIX gerado e ainda não pago abre direto na tela do QR Code (ver getPagamentoPendente).
+  const [page, setPage] = useState(() => (getPagamentoPendente() ? "pagamento" : "home"));
   const [auth, setAuth] = useState(initialAuth);
   const [carrinho, setCarrinho] = useState(getCarrinho);
   const [selectedProdutoId, setSelectedProdutoId] = useState(null);
   const [categoriaFiltro, setCategoriaFiltro] = useState(null);
   const [buscaFiltro, setBuscaFiltro] = useState(null);
   const [selectedProdutoEditId, setSelectedProdutoEditId] = useState(null);
-  const [checkoutResultado, setCheckoutResultado] = useState(null);
+  const [checkoutResultado, setCheckoutResultado] = useState(getPagamentoPendente);
   const [localizacao, setLocalizacaoState] = useState(getLocalizacao);
 
   function atualizarCarrinho() {
@@ -62,7 +72,7 @@ export default function App() {
   }
 
   useEffect(() => {
-    window.history.replaceState({ page: "home" }, "");
+    window.history.replaceState({ page: getPagamentoPendente() ? "pagamento" : "home" }, "");
     function aoVoltar(e) {
       const state = e.state || { page: "home" };
       setPage(state.page);
@@ -106,6 +116,11 @@ export default function App() {
     navegar("minhasLocacoes");
   }
 
+  function encerrarPagamento() {
+    setPagamentoPendente(null);
+    setCheckoutResultado(null);
+  }
+
   function handleLogout() {
     setToken(null);
     setAuth({ role: null, id: null });
@@ -136,6 +151,22 @@ export default function App() {
     );
   } else if (page === "carrinho") {
     content = <CartPage carrinho={carrinho} onCarrinhoAtualizado={atualizarCarrinho} setPage={navegar} />;
+  } else if (page === "checkout" && checkoutResultado) {
+    // Voltar (gesto do celular) da tela do PIX cai aqui: mostra o mesmo pedido em vez de um checkout novo.
+    content = (
+      <PaymentPage
+        resultado={checkoutResultado}
+        onConcluido={() => {
+          atualizarCarrinho();
+          encerrarPagamento();
+          navegar("minhasLocacoes");
+        }}
+        onAlterarPedido={() => {
+          encerrarPagamento();
+          navegar("checkout");
+        }}
+      />
+    );
   } else if (page === "checkout") {
     content = carrinho ? (
       <CheckoutPage
@@ -143,6 +174,7 @@ export default function App() {
         auth={auth}
         onLoggedInCliente={handleLoggedInCliente}
         onCheckoutComplete={(resultado) => {
+          if (resultado.status === "pendente" && resultado.qrCodeTexto) setPagamentoPendente(resultado);
           setCheckoutResultado(resultado);
           navegar("pagamento");
         }}
@@ -157,8 +189,12 @@ export default function App() {
         resultado={checkoutResultado}
         onConcluido={() => {
           atualizarCarrinho();
-          setCheckoutResultado(null);
+          encerrarPagamento();
           navegar("minhasLocacoes");
+        }}
+        onAlterarPedido={() => {
+          encerrarPagamento();
+          navegar("checkout");
         }}
       />
     ) : (

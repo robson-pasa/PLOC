@@ -309,6 +309,27 @@ router.post("/", requireCliente, async (req, res) => {
   }
 });
 
+// Dados do cliente logado pra já preencher o checkout (editáveis): os do
+// último pedido, ou os do cadastro feito na confirmação do celular.
+router.get("/meus-dados", requireCliente, async (req, res) => {
+  const { rows: cliente } = await pool.query(`SELECT nome, cpf, email, telefone FROM clientes WHERE id = $1`, [req.user.id]);
+  const { rows: ultimo } = await pool.query(
+    `SELECT cliente_nome_completo, cliente_cpf, cliente_email, cliente_rg, cliente_endereco
+     FROM pedidos WHERE cliente_id = $1 ORDER BY created_at DESC LIMIT 1`,
+    [req.user.id]
+  );
+  const c = cliente[0] || {};
+  const p = ultimo[0] || {};
+  res.json({
+    nomeCompleto: p.cliente_nome_completo || c.nome || "",
+    cpf: p.cliente_cpf || c.cpf || "",
+    email: p.cliente_email || c.email || "",
+    rg: p.cliente_rg || "",
+    endereco: p.cliente_endereco || "",
+    telefone: c.telefone || "",
+  });
+});
+
 // Prévia do contrato de cada item, com os dados que o cliente já digitou no
 // checkout — o texto oficial é montado de novo no POST / com os mesmos dados.
 router.post("/contrato-preview", async (req, res) => {
