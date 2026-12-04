@@ -272,6 +272,7 @@ export default function AdminDamagesPage() {
                     <div className="min-w-0">
                       <p className="truncate">
                         {r.vendedorNome} — pedido #{r.pedidoId}
+                        {r.tipo === "frete_ida" ? " · frete (entrega)" : r.tipo === "frete_volta" ? " · frete (busca)" : ""}
                       </p>
                       <p className="text-xs text-ink-muted truncate">
                         {r.chavePixTipo ? `${r.chavePixTipo}: ` : ""}

@@ -5,6 +5,7 @@ import { calcularFrete, geocodificarEndereco, distanciaExcedeRaio } from "../fre
 import { montarContratoDoItem, SQL_PRODUTO_CONTRATO } from "../contrato.js";
 import * as pagamento from "../providers/pagamento.js";
 import { aplicarStatusPagamento, buscarPagamentoPorProviderPaymentId } from "../pagamentoStatus.js";
+import { criarOfertaDeEntrega } from "../entregas.js";
 import { webhookAssinadoCorretamente } from "../providers/mercadopago.js";
 import {
   buscarCupomValido,
@@ -323,6 +324,9 @@ router.post("/", requireCliente, async (req, res) => {
     }
 
     await client.query("COMMIT");
+    if (cobranca.status === "aprovado") {
+      criarOfertaDeEntrega(pedidoId).catch((err) => console.error(`Falha ao ofertar a entrega do pedido ${pedidoId}:`, err.message));
+    }
 
     res.status(201).json({
       pedidoId,

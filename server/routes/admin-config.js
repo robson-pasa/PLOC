@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { pool } from "../db.js";
 import { requireAdmin } from "../auth.js";
+import { capacidadesDaConfig, VEICULOS } from "../entregas.js";
 
 const router = Router();
 
@@ -14,6 +15,8 @@ function rowToConfig(r) {
     plataformaRazaoSocial: r.plataforma_razao_social || "",
     plataformaCnpj: r.plataforma_cnpj || "",
     plataformaEndereco: r.plataforma_endereco || "",
+    freteComissaoPercentual: Number(r.frete_comissao_percentual ?? 15),
+    veiculosCapacidade: capacidadesDaConfig(r),
   };
 }
 
@@ -28,6 +31,7 @@ router.get("/publicas", async (req, res) => {
   const paymentProvider = process.env.PAYMENT_PROVIDER || "simulado";
   res.json({
     comissaoPercentual: c.comissaoPercentual,
+    freteComissaoPercentual: c.freteComissaoPercentual,
     plataforma: {
       razaoSocial: c.plataformaRazaoSocial,
       cnpj: c.plataformaCnpj,
@@ -48,6 +52,7 @@ router.patch("/", requireAdmin, async (req, res) => {
     plataformaRazaoSocial: "plataforma_razao_social",
     plataformaCnpj: "plataforma_cnpj",
     plataformaEndereco: "plataforma_endereco",
+    freteComissaoPercentual: "frete_comissao_percentual",
   };
   const sets = [];
   const params = [];
@@ -56,6 +61,15 @@ router.patch("/", requireAdmin, async (req, res) => {
       params.push(req.body[key]);
       sets.push(`${coluna} = $${params.length}`);
     }
+  }
+  if (req.body?.veiculosCapacidade !== undefined) {
+    const cap = {};
+    for (const v of VEICULOS) {
+      const c = req.body.veiculosCapacidade?.[v] || {};
+      cap[v] = { pesoKg: Number(c.pesoKg) || 0, volumeM3: Number(c.volumeM3) || 0 };
+    }
+    params.push(JSON.stringify(cap));
+    sets.push(`veiculos_capacidade = $${params.length}`);
   }
   if (!sets.length) return res.status(400).json({ error: "Nenhum campo para atualizar." });
   await pool.query(`UPDATE configuracoes SET ${sets.join(", ")} WHERE id = 1`, params);

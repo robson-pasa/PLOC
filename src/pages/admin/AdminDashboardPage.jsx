@@ -7,10 +7,12 @@ import AdminSettingsPage from "./AdminSettingsPage.jsx";
 import AdminDamagesPage from "./AdminDamagesPage.jsx";
 import AdminProductsReviewPage from "./AdminProductsReviewPage.jsx";
 import AdminCouponsPage from "./AdminCouponsPage.jsx";
+import AdminCouriersPage from "./AdminCouriersPage.jsx";
 
 const TABS = [
   { key: "vendedores", label: "Fornecedores" },
   { key: "produtos", label: "Produtos" },
+  { key: "entregadores", label: "Entregadores" },
   { key: "categorias", label: "Categorias" },
   { key: "relatorio", label: "Relatório" },
   { key: "config", label: "Comissão e frete" },
@@ -55,6 +57,7 @@ export default function AdminDashboardPage() {
       {tab === "relatorio" && <AdminRentalsReportPage />}
       {tab === "config" && <AdminSettingsPage />}
       {tab === "cupons" && <AdminCouponsPage />}
+      {tab === "entregadores" && <AdminCouriersPage />}
       {tab === "danos" && <AdminDamagesPage />}
     </div>
   );

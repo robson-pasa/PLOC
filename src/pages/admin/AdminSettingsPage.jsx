@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
+import VehicleIcon, { VEICULOS } from "../../components/VehicleIcon.jsx";
 import { apiJson, patchJson } from "../../api.js";
 
 const inputClass = "w-full rounded-lg border border-border bg-surface px-3 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-accent";
@@ -10,6 +11,7 @@ const CAMPOS = [
   ["freteTaxaPorKm", "R$ por km"],
   ["freteTaxaPorKg", "R$ por kg"],
   ["freteTaxaPorM3", "R$ por m³"],
+  ["freteComissaoPercentual", "% da PLOC sobre o frete (o resto vai para quem entrega)"],
 ];
 
 const CAMPOS_PLATAFORMA = [
@@ -28,6 +30,14 @@ export default function AdminSettingsPage() {
 
   function update(field, value) {
     setConfig((c) => ({ ...c, [field]: value }));
+    setSalvo(false);
+  }
+
+  function updateCapacidade(veiculo, campo, valor) {
+    setConfig((c) => ({
+      ...c,
+      veiculosCapacidade: { ...c.veiculosCapacidade, [veiculo]: { ...c.veiculosCapacidade[veiculo], [campo]: Number(valor) } },
+    }));
     setSalvo(false);
   }
 
@@ -54,6 +64,28 @@ export default function AdminSettingsPage() {
               onChange={(e) => update(key, Number(e.target.value))}
             />
           </label>
+        ))}
+      </div>
+
+      <h2 className="text-lg font-bold text-ink mb-1 mt-8">Capacidade dos veículos de entrega</h2>
+      <p className="text-xs text-ink-muted mb-3">
+        O pedido vai para o menor veículo que comporta o peso e o volume somados do carrinho — e para todos os maiores.
+      </p>
+      <div className="space-y-2">
+        {VEICULOS.map(({ valor, rotulo }) => (
+          <div key={valor} className="grid grid-cols-[1fr_5.5rem_5.5rem] items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink">
+              <VehicleIcon veiculo={valor} size={18} /> {rotulo}
+            </span>
+            <label className="text-xs text-ink-muted">
+              até kg
+              <input type="number" step="0.1" className={inputClass} value={config.veiculosCapacidade?.[valor]?.pesoKg ?? ""} onChange={(e) => updateCapacidade(valor, "pesoKg", e.target.value)} />
+            </label>
+            <label className="text-xs text-ink-muted">
+              até m³
+              <input type="number" step="0.01" className={inputClass} value={config.veiculosCapacidade?.[valor]?.volumeM3 ?? ""} onChange={(e) => updateCapacidade(valor, "volumeM3", e.target.value)} />
+            </label>
+          </div>
         ))}
       </div>
 

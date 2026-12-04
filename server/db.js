@@ -329,6 +329,63 @@ export async function initDb() {
   await pool.query(`ALTER TABLE repasses ADD COLUMN IF NOT EXISTS titular_chave_documento TEXT;`);
   await pool.query(`ALTER TABLE repasses ADD COLUMN IF NOT EXISTS titular_autorizado TEXT;`);
   await pool.query(`ALTER TABLE repasses DROP CONSTRAINT IF EXISTS repasses_status_check;`);
+
+  // ---------- Entregas (ver entregas.js) ----------
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS entregadores (
+      id SERIAL PRIMARY KEY,
+      nome TEXT NOT NULL,
+      cpf TEXT NOT NULL,
+      email TEXT NOT NULL UNIQUE,
+      senha_hash TEXT NOT NULL,
+      telefone TEXT NOT NULL,
+      veiculo TEXT NOT NULL CHECK (veiculo IN ('bicicleta','moto','carro','pickup','caminhao')),
+      placa TEXT,
+      endereco_base TEXT,
+      endereco_lat DOUBLE PRECISION,
+      endereco_lng DOUBLE PRECISION,
+      raio_atuacao_km NUMERIC(6,1) NOT NULL DEFAULT 15,
+      chave_pix TEXT,
+      chave_pix_tipo TEXT,
+      disponivel BOOLEAN NOT NULL DEFAULT true,
+      status TEXT NOT NULL DEFAULT 'pendente' CHECK (status IN ('pendente','aprovado','rejeitado','suspenso')),
+      termos_aceitos_em BIGINT,
+      created_at BIGINT NOT NULL,
+      updated_at BIGINT NOT NULL
+    );
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS entregas (
+      id SERIAL PRIMARY KEY,
+      pedido_id INTEGER NOT NULL UNIQUE REFERENCES pedidos(id) ON DELETE CASCADE,
+      status TEXT NOT NULL CHECK (status IN ('ofertada','aceita','coletada','entregue','recebida','cancelada')),
+      responsavel TEXT CHECK (responsavel IN ('entregador','fornecedor')),
+      entregador_id INTEGER REFERENCES entregadores(id),
+      veiculo_minimo TEXT NOT NULL,
+      peso_kg NUMERIC(10,2) NOT NULL,
+      volume_m3 NUMERIC(10,3) NOT NULL,
+      valor_frete NUMERIC(10,2) NOT NULL,
+      comissao_percentual NUMERIC(5,2) NOT NULL,
+      valor_liquido NUMERIC(10,2) NOT NULL,
+      avisados INTEGER NOT NULL DEFAULT 0,
+      ofertada_em BIGINT NOT NULL,
+      expira_em BIGINT NOT NULL,
+      aceita_em BIGINT,
+      coletada_em BIGINT,
+      entregue_em BIGINT,
+      recebida_em BIGINT
+    );
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_entregas_status ON entregas (status);`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_entregas_entregador ON entregas (entregador_id);`);
+  // % da PLOC sobre o frete; o resto vai pra quem entregou. Capacidade de cada veículo (kg e m³).
+  await pool.query(`ALTER TABLE configuracoes ADD COLUMN IF NOT EXISTS frete_comissao_percentual NUMERIC(5,2) NOT NULL DEFAULT 15;`);
+  await pool.query(`ALTER TABLE configuracoes ADD COLUMN IF NOT EXISTS veiculos_capacidade JSONB;`);
+  // Repasse também pra entregador (frete), e de que é o repasse.
+  await pool.query(`ALTER TABLE repasses ALTER COLUMN vendedor_id DROP NOT NULL;`);
+  await pool.query(`ALTER TABLE repasses ADD COLUMN IF NOT EXISTS entregador_id INTEGER REFERENCES entregadores(id);`);
+  await pool.query(`ALTER TABLE repasses ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT 'aluguel';`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_repasses_entregador ON repasses (entregador_id);`);
   await pool.query(
     `ALTER TABLE repasses ADD CONSTRAINT repasses_status_check CHECK (status IN ('pendente','liberado','retido_disputa','processando','falhou'));`
   );

@@ -27,6 +27,8 @@ import VendorDashboardPage from "./pages/vendedor/VendorDashboardPage.jsx";
 import VendorProductEditPage from "./pages/vendedor/VendorProductEditPage.jsx";
 
 import AdminDashboardPage from "./pages/admin/AdminDashboardPage.jsx";
+import CourierSignupPage from "./pages/entregador/CourierSignupPage.jsx";
+import CourierPanelPage from "./pages/entregador/CourierPanelPage.jsx";
 
 function initialAuth() {
   const token = getToken();
@@ -40,8 +42,12 @@ function initialAuth() {
 }
 
 export default function App() {
-  // PIX gerado e ainda não pago abre direto na tela do QR Code (ver getPagamentoPendente).
-  const [page, setPage] = useState(() => (getPagamentoPendente() ? "pagamento" : "home"));
+  // Link do SMS de entrega (?entrega=ID) abre o painel do entregador; PIX gerado e
+  // ainda não pago abre direto na tela do QR Code (ver getPagamentoPendente).
+  const [entregaDestaque] = useState(() => new URLSearchParams(window.location.search).get("entrega"));
+  const [page, setPage] = useState(() =>
+    new URLSearchParams(window.location.search).get("entrega") ? "entregadorPainel" : getPagamentoPendente() ? "pagamento" : "home"
+  );
   const [auth, setAuth] = useState(initialAuth);
   const [carrinho, setCarrinho] = useState(getCarrinho);
   const [selectedProdutoId, setSelectedProdutoId] = useState(null);
@@ -72,7 +78,7 @@ export default function App() {
   }
 
   useEffect(() => {
-    window.history.replaceState({ page: getPagamentoPendente() ? "pagamento" : "home" }, "");
+    window.history.replaceState({ page: entregaDestaque ? "entregadorPainel" : getPagamentoPendente() ? "pagamento" : "home" }, "");
     function aoVoltar(e) {
       const state = e.state || { page: "home" };
       setPage(state.page);
@@ -104,7 +110,7 @@ export default function App() {
 
   function handleLoggedIn({ role, id }) {
     setAuth({ role, id });
-    navegar(role === "admin" ? "adminVendedores" : "vendedorDashboard");
+    navegar(role === "admin" ? "adminVendedores" : role === "entregador" ? "entregadorPainel" : "vendedorDashboard");
   }
 
   function handleLoggedInCliente({ role, id }) {
@@ -217,6 +223,15 @@ export default function App() {
       );
   } else if (page === "clienteLogin") {
     content = <ClientLoginPage onLoggedIn={handleClienteLoginStandalone} setPage={navegar} />;
+  } else if (page === "entregadorCadastro") {
+    content = <CourierSignupPage setPage={navegar} />;
+  } else if (page === "entregadorPainel") {
+    content =
+      auth.role === "entregador" ? (
+        <CourierPanelPage entregaDestaque={entregaDestaque} />
+      ) : (
+        <LoginPage onLoggedIn={handleLoggedIn} setPage={navegar} />
+      );
   } else if (page === "vendedorCadastro") {
     content = <VendorSignupPage setPage={navegar} />;
   } else if (page === "login") {

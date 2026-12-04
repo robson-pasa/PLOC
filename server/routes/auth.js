@@ -22,7 +22,21 @@ router.post("/login", async (req, res) => {
     [email]
   );
   const vendedor = rows[0];
-  if (!vendedor) return res.status(401).json({ error: "Email ou senha inválidos." });
+  if (!vendedor) {
+    // Não é fornecedor: tenta entregador (mesmo login por email e senha).
+    const { rows: ents } = await pool.query(
+      `SELECT id, senha_hash, status FROM entregadores WHERE lower(email) = lower($1)`,
+      [email]
+    );
+    const ent = ents[0];
+    if (!ent || !(await comparePassword(senha, ent.senha_hash))) {
+      return res.status(401).json({ error: "Email ou senha inválidos." });
+    }
+    if (ent.status !== "aprovado") {
+      return res.status(403).json({ error: `Seu cadastro de entregador está com status "${ent.status}". Aguarde aprovação.` });
+    }
+    return res.json({ token: signToken({ role: "entregador", id: ent.id }), role: "entregador", entregadorId: ent.id });
+  }
   if (vendedor.status !== "aprovado") {
     return res.status(403).json({ error: `Seu cadastro está com status "${vendedor.status}". Aguarde aprovação.` });
   }

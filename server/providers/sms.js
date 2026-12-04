@@ -78,6 +78,13 @@ export async function enviarCodigo({ telefone }) {
   throw new Error(`Provider de SMS ainda não implementado para modo "${SMS_MODO}".`);
 }
 
+// Aviso avulso (entregas disponíveis, entrega sem entregador...). Em modo
+// simulado só registra no log.
+export async function enviarSms({ telefone, mensagem }) {
+  if (SMS_MODO === "zenvia") return enviarSmsZenvia({ telefone, mensagem });
+  console.log(`[SMS SIMULADO] Para ${telefone}: ${mensagem}`);
+}
+
 export async function verificarCodigo({ telefone, codigo }) {
   const { rows } = await pool.query(
     `SELECT id, codigo_hash, expira_em, verificado, tentativas FROM verificacoes_sms

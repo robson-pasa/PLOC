@@ -3,6 +3,7 @@ import { CircleAlert, Phone } from "lucide-react";
 import { apiJson, formatMoney } from "../../api.js";
 import RentalStatusBadge from "../../components/RentalStatusBadge.jsx";
 import WhatsAppLink from "../../components/WhatsAppLink.jsx";
+import DeliveryStatus from "../../components/DeliveryStatus.jsx";
 
 export default function VendorRentalsPage() {
   const [locacoes, setLocacoes] = useState([]);
@@ -24,7 +25,11 @@ export default function VendorRentalsPage() {
   useEffect(recarregar, []);
 
   async function confirmarRetirada(id) {
-    await apiJson(`/locacoes/${id}/confirmar-retirada`, { method: "POST" });
+    try {
+      await apiJson(`/locacoes/${id}/confirmar-retirada`, { method: "POST" });
+    } catch (err) {
+      alert(err.message);
+    }
     recarregar();
   }
 
@@ -81,6 +86,8 @@ export default function VendorRentalsPage() {
                 <RentalStatusBadge status={l.status} />
               </div>
 
+              <DeliveryStatus entrega={l.entrega} quem="fornecedor" onPrazoAcabou={recarregar} />
+
               <div className={`grid ${l.valorDescontoCupom ? "grid-cols-4" : "grid-cols-3"} gap-2 text-xs bg-bg rounded-lg p-2 mb-2`}>
                 <div>
                   <p className="text-ink-muted">Aluguel</p>
@@ -118,9 +125,9 @@ export default function VendorRentalsPage() {
               )}
 
               <div className="flex flex-wrap gap-2">
-                {l.status === "pago" && (
+                {l.status === "pago" && (!l.entrega || l.entrega.responsavel === "fornecedor") && (
                   <button onClick={() => confirmarRetirada(l.id)} className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-secondary text-white">
-                    Confirmar retirada/entrega
+                    {l.entrega ? "Confirmar que entreguei" : "Confirmar retirada/entrega"}
                   </button>
                 )}
                 {["em_locacao", "devolucao_solicitada"].includes(l.status) && (

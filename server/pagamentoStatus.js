@@ -1,4 +1,5 @@
 import { pool } from "./db.js";
+import { criarOfertaDeEntrega } from "./entregas.js";
 
 // Centraliza o que fazer quando um pagamento muda de status — usado tanto pelo webhook do
 // Mercado Pago quanto pelas rotas de consulta (polling do front) e pelo modo simulado.
@@ -31,6 +32,10 @@ export async function aplicarStatusPagamento(pagamentoId, novoStatus) {
       pagamento.pedido_id,
       now,
     ]);
+    // Pedido com "Receber em casa": oferece a entrega aos entregadores (5 min pra aceitar).
+    criarOfertaDeEntrega(pagamento.pedido_id).catch((err) =>
+      console.error(`Falha ao ofertar a entrega do pedido ${pagamento.pedido_id}:`, err.message)
+    );
   }
   return pagamento;
 }

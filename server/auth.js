@@ -61,6 +61,13 @@ export function requireCliente(req, res, next) {
   });
 }
 
+export function requireEntregador(req, res, next) {
+  requireAuth(req, res, () => {
+    if (req.user.role !== "entregador") return res.status(403).json({ error: "Acesso restrito ao entregador" });
+    next();
+  });
+}
+
 export function requireVendedorDonoOuAdmin(req, res, next) {
   requireAuth(req, res, () => {
     if (req.user.role === "admin") return next();

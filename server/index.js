@@ -13,6 +13,8 @@ import locacoesRoutes, { iniciarAcompanhamentoDeRepasses } from "./routes/locaco
 import adminConfigRoutes from "./routes/admin-config.js";
 import uploadsRoutes from "./routes/uploads.js";
 import cuponsRoutes from "./routes/cupons.js";
+import entregadoresRoutes from "./routes/entregadores.js";
+import { iniciarAcompanhamentoDeEntregas } from "./entregas.js";
 
 // Rotas async sem try/catch rejeitam sem handler quando uma query falha (ex.: instabilidade
 // de conexão com o banco) — sem isso, o processo inteiro cai a cada soluço de rede.
@@ -46,6 +48,7 @@ app.use("/api/locacoes", locacoesRoutes);
 app.use("/api/admin-config", adminConfigRoutes);
 app.use("/api/uploads", uploadsRoutes);
 app.use("/api/cupons", cuponsRoutes);
+app.use("/api/entregadores", entregadoresRoutes);
 
 const distDir = path.join(__dirname, "..", "dist");
 app.use(express.static(distDir));
@@ -61,6 +64,7 @@ initDb()
       console.log(`Servidor rodando na porta ${PORT}`);
     });
     iniciarAcompanhamentoDeRepasses();
+    iniciarAcompanhamentoDeEntregas();
   })
   .catch((err) => {
     console.error("Falha ao inicializar o banco de dados:", err);

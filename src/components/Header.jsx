@@ -29,6 +29,14 @@ export default function Header({ page, setPage, role, isAuthed, onLogout, carrin
           >
             Seja um fornecedor
           </button>
+          <button
+            onClick={() => setPage("entregadorCadastro")}
+            className={`px-3.5 py-2 rounded-full text-sm font-semibold transition ${
+              page === "entregadorCadastro" ? "bg-accent text-white shadow-pop" : "text-white/80 hover:text-white hover:bg-white/10"
+            }`}
+          >
+            Seja entregador
+          </button>
         </nav>
 
         <div className="flex items-center gap-1">
@@ -62,13 +70,15 @@ export default function Header({ page, setPage, role, isAuthed, onLogout, carrin
                     ? "minhasLocacoes"
                     : role === "admin"
                     ? "adminVendedores"
+                    : role === "entregador"
+                    ? "entregadorPainel"
                     : "vendedorDashboard"
                   : "clienteLogin"
               )
             }
             title="Minha conta"
             className={`p-2 rounded-full transition ${
-              ["clienteLogin", "login", "minhasLocacoes", "adminVendedores", "vendedorDashboard"].includes(page)
+              ["clienteLogin", "login", "minhasLocacoes", "adminVendedores", "vendedorDashboard", "entregadorPainel"].includes(page)
                 ? "bg-accent text-white shadow-pop"
                 : "text-white/80 hover:text-white hover:bg-white/10"
             }`}

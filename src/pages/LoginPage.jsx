@@ -30,7 +30,7 @@ export default function LoginPage({ onLoggedIn, setPage }) {
         <LogIn className="text-accent" size={24} />
         Entrar
       </h1>
-      <p className="text-ink-muted mb-6 text-sm">Área do fornecedor e do administrador.</p>
+      <p className="text-ink-muted mb-6 text-sm">Área do fornecedor, do entregador e do administrador.</p>
       <form onSubmit={submit} className="space-y-4">
         <label className="block">
           <span className="block text-sm font-semibold text-ink mb-1">Email</span>
@@ -62,6 +62,12 @@ export default function LoginPage({ onLoggedIn, setPage }) {
         Ainda não vende no PLOC?{" "}
         <button onClick={() => setPage("vendedorCadastro")} className="text-accent-dark font-semibold underline">
           Cadastre-se
+        </button>
+      </p>
+      <p className="text-sm text-ink-muted mt-2 text-center">
+        Quer fazer entregas?{" "}
+        <button onClick={() => setPage("entregadorCadastro")} className="text-accent-dark font-semibold underline">
+          Seja entregador
         </button>
       </p>
     </div>

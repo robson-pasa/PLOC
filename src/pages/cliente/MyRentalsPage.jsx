@@ -5,6 +5,7 @@ import RentalStatusBadge from "../../components/RentalStatusBadge.jsx";
 import WhatsAppLink from "../../components/WhatsAppLink.jsx";
 import PixQrDisplay from "../../components/PixQrDisplay.jsx";
 import CartaoMercadoPago from "../../components/CartaoMercadoPago.jsx";
+import DeliveryStatus from "../../components/DeliveryStatus.jsx";
 
 const STATUS_COM_FORNECEDOR = ["pago", "aguardando_retirada_entrega", "em_locacao", "devolucao_solicitada", "devolvido"];
 const INTERVALO_POLLING_MS = 3000;
@@ -174,6 +175,16 @@ export default function MyRentalsPage() {
     apiJson("/admin-config/publicas").then(setConfig).catch(() => {});
   }, []);
 
+  async function confirmarRecebimento(pedidoId) {
+    if (!window.confirm("Confirmar que você recebeu o produto? Isso libera o pagamento de quem fez a entrega.")) return;
+    try {
+      await postJson(`/locacoes/pedidos/${pedidoId}/confirmar-recebimento`, {});
+      recarregar();
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
   async function solicitarDevolucao(id) {
     await postJson(`/locacoes/${id}/solicitar-devolucao`, {});
     recarregar();
@@ -223,6 +234,16 @@ export default function MyRentalsPage() {
                 </div>
                 <RentalStatusBadge status={l.status} />
               </div>
+
+              <DeliveryStatus entrega={l.entrega} quem="cliente" onPrazoAcabou={recarregar} />
+              {l.entrega?.status === "entregue" && (
+                <button
+                  onClick={() => confirmarRecebimento(l.pedidoId)}
+                  className="w-full mb-2 bg-secondary text-white text-sm font-bold py-2.5 rounded-full"
+                >
+                  Recebi o produto
+                </button>
+              )}
 
               {STATUS_COM_FORNECEDOR.includes(l.status) && (
                 <div className="flex items-center gap-3 text-xs text-ink-muted mb-2">

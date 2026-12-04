@@ -9,6 +9,7 @@ import * as repasse from "../providers/repasse.js";
 import * as asaas from "../providers/asaas.js";
 import { titularEhSocioDoCnpj } from "../cnpj.js";
 import { registrarWebhook as registrarWebhookTransfeera, assinaturaWebhookValida } from "../providers/transfeera.js";
+import { marcarEntregue, confirmarRecebimento, expirarOfertas } from "../entregas.js";
 
 const uploadFotos = multer({
   storage: multer.memoryStorage(),
@@ -34,7 +35,11 @@ const ITEM_SELECT = `
   (SELECT json_agg(json_build_object('id', f.id, 'path', f.arquivo_path) ORDER BY f.criado_em)
      FROM locacao_fotos f WHERE f.locacao_item_id = li.id AND f.tipo = 'devolucao') AS fotos_devolucao,
   (SELECT json_build_object('id', pg.id, 'status', pg.status, 'metodo', pg.metodo, 'valor', pg.valor, 'qrCodeTexto', pg.qr_code_texto)
-     FROM pagamentos pg WHERE pg.locacao_item_id = li.id ORDER BY pg.created_at DESC LIMIT 1) AS dano_pagamento
+     FROM pagamentos pg WHERE pg.locacao_item_id = li.id ORDER BY pg.created_at DESC LIMIT 1) AS dano_pagamento,
+  (SELECT json_build_object('id', en.id, 'status', en.status, 'responsavel', en.responsavel, 'expiraEm', en.expira_em,
+            'veiculoMinimo', en.veiculo_minimo, 'valorLiquido', en.valor_liquido, 'entregadorNome', et.nome,
+            'entregadorTelefone', et.telefone, 'entregadorVeiculo', et.veiculo, 'entregadorPlaca', et.placa)
+     FROM entregas en LEFT JOIN entregadores et ON et.id = en.entregador_id WHERE en.pedido_id = li.pedido_id) AS entrega
 `;
 
 // Valor do aluguel deste item e a parte do fornecedor (sem frete, que é
@@ -95,6 +100,9 @@ function rowToItem(r) {
     valorComissao: valores.comissao,
     valorDescontoCupom: valores.descontoFornecedor,
     valorAReceber: valores.aReceber,
+    entrega: r.entrega
+      ? { ...r.entrega, expiraEm: Number(r.entrega.expiraEm), valorLiquido: Number(r.entrega.valorLiquido) }
+      : null,
   };
 }
 
@@ -115,6 +123,7 @@ async function salvarFotosLocacao(locacaoItemId, files, tipo) {
 // ---------- Cliente ----------
 
 router.get("/minhas", requireCliente, async (req, res) => {
+  await expirarOfertas().catch(() => {});
   const { rows } = await pool.query(
     `SELECT ${ITEM_SELECT}, v.nome_fantasia AS vendedor_nome, v.telefone AS vendedor_telefone
      FROM locacao_itens li
@@ -125,6 +134,15 @@ router.get("/minhas", requireCliente, async (req, res) => {
     [req.user.id]
   );
   res.json(rows.map((r) => ({ ...rowToItem(r), vendedorNome: r.vendedor_nome, vendedorTelefone: r.vendedor_telefone })));
+});
+
+// Cliente confirma que recebeu a entrega: libera o frete pra quem entregou.
+router.post("/pedidos/:pedidoId/confirmar-recebimento", requireCliente, async (req, res) => {
+  try {
+    res.json(await confirmarRecebimento(req.params.pedidoId, req.user.id));
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message || "Não foi possível confirmar." });
+  }
 });
 
 router.post("/:id/solicitar-devolucao", requireCliente, async (req, res) => {
@@ -290,6 +308,7 @@ router.get("/danos-pagamentos/:id/status", requireCliente, async (req, res) => {
 // ---------- Vendedor ----------
 
 router.get("/vendedor", requireVendedor, async (req, res) => {
+  await expirarOfertas().catch(() => {});
   const { rows } = await pool.query(
     `SELECT ${ITEM_SELECT}, c.nome AS cliente_nome, c.telefone AS cliente_telefone
      FROM locacao_itens li
@@ -304,11 +323,24 @@ router.get("/vendedor", requireVendedor, async (req, res) => {
 
 router.post("/:id/confirmar-retirada", requireVendedor, async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT li.id, li.dias FROM locacao_itens li
+    `SELECT li.id, li.dias, en.id AS entrega_id, en.status AS entrega_status, en.responsavel
+     FROM locacao_itens li LEFT JOIN entregas en ON en.pedido_id = li.pedido_id
      WHERE li.id = $1 AND li.vendedor_id = $2 AND li.status = 'pago'`,
     [req.params.id, req.user.id]
   );
   if (!rows.length) return res.status(404).json({ error: "Locação não encontrada ou não está paga." });
+  const r = rows[0];
+  if (r.entrega_id) {
+    // Entrega pelo app: o entregador marca a entrega; o fornecedor só quando ficou com ela.
+    if (r.entrega_status === "ofertada") {
+      return res.status(409).json({ error: "Aguardando um entregador aceitar a entrega (até 5 minutos)." });
+    }
+    if (r.responsavel !== "fornecedor") {
+      return res.status(409).json({ error: "Esta entrega está com o entregador — ele confirma quando entregar." });
+    }
+    await marcarEntregue(r.entrega_id);
+    return res.json({ id: Number(req.params.id), status: "em_locacao" });
+  }
   const now = Date.now();
   const dataFim = now + rows[0].dias * 24 * 60 * 60 * 1000;
   await pool.query(
@@ -350,6 +382,21 @@ router.post("/:id/confirmar-devolucao", requireVendedor, async (req, res) => {
     `INSERT INTO repasses (vendedor_id, pedido_id, valor, status, created_at) VALUES ($1,$2,$3,'pendente',$4)`,
     [req.user.id, item.pedido_id, aReceber, now]
   );
+
+  // Busca agendada: o fornecedor busca o produto e recebe o frete da volta (menos a % da PLOC), uma vez por pedido.
+  const { rows: volta } = await pool.query(
+    `SELECT pe.valor_frete_volta, c.frete_comissao_percentual FROM pedidos pe, configuracoes c
+     WHERE pe.id = $1 AND c.id = 1 AND pe.tipo_entrega_volta = 'busca_agendada' AND pe.valor_frete_volta > 0
+       AND NOT EXISTS (SELECT 1 FROM repasses r WHERE r.pedido_id = pe.id AND r.tipo = 'frete_volta')`,
+    [item.pedido_id]
+  );
+  if (volta.length) {
+    const valor = Math.round(Number(volta[0].valor_frete_volta) * (1 - Number(volta[0].frete_comissao_percentual) / 100) * 100) / 100;
+    await pool.query(
+      `INSERT INTO repasses (vendedor_id, pedido_id, valor, status, tipo, created_at) VALUES ($1,$2,$3,'pendente','frete_volta',$4)`,
+      [req.user.id, item.pedido_id, valor, now]
+    );
+  }
 
   res.json({ id: Number(req.params.id), status: "devolvido" });
 });
@@ -582,8 +629,8 @@ router.post("/webhook/asaas/validacao-saque", async (req, res) => {
     if (!repasseId) return recusar("transferência não foi pedida pelo PLOC");
 
     const { rows } = await pool.query(
-      `SELECT r.id, r.valor, r.status, r.provider_transfer_id, r.titular_autorizado, v.cpf_cnpj
-       FROM repasses r JOIN vendedores v ON v.id = r.vendedor_id WHERE r.id = $1`,
+      `SELECT r.id, r.valor, r.status, r.provider_transfer_id, r.titular_autorizado, COALESCE(v.cpf_cnpj, e.cpf) AS cpf_cnpj
+       FROM repasses r LEFT JOIN vendedores v ON v.id = r.vendedor_id LEFT JOIN entregadores e ON e.id = r.entregador_id WHERE r.id = $1`,
       [repasseId]
     );
     const r = rows[0];
@@ -641,15 +688,20 @@ router.post("/admin/repasses/webhook/registrar", requireAdmin, async (req, res) 
 router.get("/admin/repasses", requireAdmin, async (req, res) => {
   await atualizarRepassesProcessando(10).catch(() => {});
   const { rows } = await pool.query(
-    `SELECT r.id, r.vendedor_id, v.nome_fantasia AS vendedor_nome, v.chave_pix, v.chave_pix_tipo,
+    `SELECT r.id, r.vendedor_id, r.entregador_id, r.tipo,
+            COALESCE(v.nome_fantasia, e.nome) AS vendedor_nome,
+            COALESCE(v.chave_pix, e.chave_pix) AS chave_pix, COALESCE(v.chave_pix_tipo, e.chave_pix_tipo) AS chave_pix_tipo,
             r.pedido_id, r.valor, r.status, r.liberado_em, r.created_at, r.erro,
-            r.titular_chave_nome, r.titular_chave_documento, r.titular_autorizado, v.cpf_cnpj AS vendedor_cpf_cnpj
-     FROM repasses r JOIN vendedores v ON v.id = r.vendedor_id ORDER BY r.created_at DESC`
+            r.titular_chave_nome, r.titular_chave_documento, r.titular_autorizado,
+            COALESCE(v.cpf_cnpj, e.cpf) AS vendedor_cpf_cnpj
+     FROM repasses r LEFT JOIN vendedores v ON v.id = r.vendedor_id LEFT JOIN entregadores e ON e.id = r.entregador_id ORDER BY r.created_at DESC`
   );
   res.json(
     rows.map((r) => ({
       id: r.id,
       vendedorId: r.vendedor_id,
+      entregadorId: r.entregador_id,
+      tipo: r.tipo,
       vendedorNome: r.vendedor_nome,
       chavePix: r.chave_pix,
       chavePixTipo: r.chave_pix_tipo,
@@ -671,8 +723,8 @@ router.get("/admin/repasses", requireAdmin, async (req, res) => {
 // se o dono da chave é sócio/titular do CNPJ do fornecedor.
 async function conferirTitularDoRepasse(id) {
   const { rows } = await pool.query(
-    `SELECT r.titular_chave_nome, r.titular_chave_documento, v.cpf_cnpj
-     FROM repasses r JOIN vendedores v ON v.id = r.vendedor_id WHERE r.id = $1`,
+    `SELECT r.titular_chave_nome, r.titular_chave_documento, COALESCE(v.cpf_cnpj, e.cpf) AS cpf_cnpj
+     FROM repasses r LEFT JOIN vendedores v ON v.id = r.vendedor_id LEFT JOIN entregadores e ON e.id = r.entregador_id WHERE r.id = $1`,
     [id]
   );
   if (!rows.length) return null;
@@ -725,8 +777,10 @@ router.get("/admin/repasses/saldo", requireAdmin, async (req, res) => {
 
 router.post("/admin/repasses/:id/liberar", requireAdmin, async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT r.id, r.valor, r.vendedor_id, r.provider_transfer_id, r.status, v.chave_pix, v.chave_pix_tipo, v.cpf_cnpj
-     FROM repasses r JOIN vendedores v ON v.id = r.vendedor_id
+    `SELECT r.id, r.valor, r.vendedor_id, r.provider_transfer_id, r.status,
+            COALESCE(v.chave_pix, e.chave_pix) AS chave_pix, COALESCE(v.chave_pix_tipo, e.chave_pix_tipo) AS chave_pix_tipo,
+            COALESCE(v.cpf_cnpj, e.cpf) AS cpf_cnpj
+     FROM repasses r LEFT JOIN vendedores v ON v.id = r.vendedor_id LEFT JOIN entregadores e ON e.id = r.entregador_id
      WHERE r.id = $1 AND r.status IN ('pendente','falhou')`,
     [req.params.id]
   );
