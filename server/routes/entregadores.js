@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { pool } from "../db.js";
 import { requireAdmin, requireEntregador, hashPassword } from "../auth.js";
-import { geocodificarEndereco } from "../frete.js";
+import { geocodificarEndereco, haversineKm } from "../frete.js";
 import { cpfCnpjValido } from "./vendedores.js";
 import { VEICULOS, SQL_ENTREGA, entregadorPodeVer, marcarEntregue, expirarOfertas } from "../entregas.js";
 
@@ -29,6 +29,40 @@ function rowToEntregador(e) {
   };
 }
 
+// Mapa da oferta: antes de aceitar, só a região (centro deslocado até ~350 m,
+// sempre o mesmo pra mesma entrega, e um círculo de 600 m que contém o ponto
+// real) — o endereço exato não sai daqui. Depois de aceitar, pontos exatos.
+const RAIO_REGIAO_M = 600;
+const DESLOCAMENTO_MAX_M = 350;
+
+function deslocar(lat, lng, semente) {
+  const x = Math.sin(semente * 12.9898) * 43758.5453;
+  const r = x - Math.floor(x);
+  const y = Math.sin(semente * 78.233) * 12345.6789;
+  const angulo = (y - Math.floor(y)) * 2 * Math.PI;
+  const metros = 120 + r * (DESLOCAMENTO_MAX_M - 120);
+  const dLat = (metros * Math.cos(angulo)) / 111320;
+  const dLng = (metros * Math.sin(angulo)) / (111320 * Math.cos((lat * Math.PI) / 180));
+  return { lat: Math.round((lat + dLat) * 1e5) / 1e5, lng: Math.round((lng + dLng) * 1e5) / 1e5 };
+}
+
+function mapaDaEntrega(e, completo) {
+  const temOrigem = e.vendedor_lat != null && e.vendedor_lng != null;
+  const temDestino = e.endereco_entrega_lat != null && e.endereco_entrega_lng != null;
+  if (!temOrigem || !temDestino) return null;
+  const origem = { lat: Number(e.vendedor_lat), lng: Number(e.vendedor_lng) };
+  const destino = { lat: Number(e.endereco_entrega_lat), lng: Number(e.endereco_entrega_lng) };
+  const distanciaKm = Math.round(haversineKm(origem.lat, origem.lng, destino.lat, destino.lng) * 10) / 10;
+  if (completo) return { aproximado: false, origem, destino, distanciaKm };
+  return {
+    aproximado: true,
+    raioM: RAIO_REGIAO_M,
+    origem: deslocar(origem.lat, origem.lng, e.id * 2 + 1),
+    destino: deslocar(destino.lat, destino.lng, e.id * 2 + 2),
+    distanciaKm,
+  };
+}
+
 // Entrega como o entregador vê: antes de aceitar, só bairros, valor e
 // veículo; depois de aceitar, endereços e contatos completos.
 function rowToEntrega(e, { completo = false } = {}) {
@@ -48,6 +82,7 @@ function rowToEntrega(e, { completo = false } = {}) {
     coletadaEm: e.coletada_em ? Number(e.coletada_em) : null,
     entregueEm: e.entregue_em ? Number(e.entregue_em) : null,
     recebidaEm: e.recebida_em ? Number(e.recebida_em) : null,
+    mapa: mapaDaEntrega(e, completo),
   };
   if (!completo) return base;
   return {

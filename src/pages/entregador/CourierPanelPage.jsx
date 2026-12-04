@@ -4,6 +4,7 @@ import { apiJson, formatMoney } from "../../api.js";
 import VehicleIcon, { nomeDoVeiculo } from "../../components/VehicleIcon.jsx";
 import { useContagem } from "../../components/DeliveryStatus.jsx";
 import WhatsAppLink from "../../components/WhatsAppLink.jsx";
+import DeliveryRouteMap from "../../components/DeliveryRouteMap.jsx";
 
 const ABAS = [
   { key: "ofertas", label: "Disponíveis" },
@@ -42,6 +43,7 @@ function Oferta({ oferta, destaque, onAceitar, onSumiu }) {
           Retirar em <b>{oferta.origemResumo}</b> → entregar em <b>{oferta.destinoResumo}</b>
         </span>
       </p>
+      <DeliveryRouteMap mapa={oferta.mapa} />
       <p className="text-xs text-ink-muted flex items-center gap-1.5">
         <VehicleIcon veiculo={oferta.veiculoMinimo} size={15} /> {nomeDoVeiculo(oferta.veiculoMinimo)} ou maior · {oferta.pesoKg} kg ·{" "}
         {oferta.volumeM3} m³
@@ -71,6 +73,7 @@ function MinhaEntrega({ e, onAcao }) {
       <p className="text-ink-muted text-xs flex items-center gap-1">
         <Package size={13} /> {(e.itens || []).map((i) => `${i.quantidade}x ${i.titulo}`).join(", ")}
       </p>
+      {["aceita", "coletada"].includes(e.status) && <DeliveryRouteMap mapa={e.mapa} altura={190} />}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <div className="bg-bg rounded-lg p-2">
           <p className="text-xs font-semibold text-ink-muted">Retirar com</p>
