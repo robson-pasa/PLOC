@@ -11,9 +11,22 @@
 //   (entradas líquidas liberadas − saídas lançadas), por isso "estimado".
 import { pool } from "./db.js";
 
+// Despesas por grupo do DRE (a ordem aqui é a ordem no formulário).
+export const GRUPOS_DESPESA = {
+  "Servidor e hospedagem": "administrativas",
+  "Software e assinaturas": "administrativas",
+  "Contabilidade e jurídico": "administrativas",
+  "Tarifas bancárias": "administrativas",
+  "Pessoal e pró-labore": "administrativas",
+  "Publicidade e marketing": "comerciais",
+  "Impostos sobre a receita (Simples, ISS)": "deducoes",
+  "Impostos sobre o lucro (IRPJ, CSLL)": "impostosLucro",
+  "Outras despesas": "outras",
+};
+
 export const CATEGORIAS = {
   entrada: ["Aporte de capital", "Outras receitas"],
-  saida: ["Despesa operacional", "Impostos", "Retirada de lucro", "Outras despesas"],
+  saida: [...Object.keys(GRUPOS_DESPESA), "Retirada de lucro"],
   transferencia: ["Transferência entre contas"],
 };
 // Não entram no resultado (movimentam o caixa, mas são do sócio, não do negócio).
@@ -130,6 +143,9 @@ export async function resultado(inicio, fim) {
     } else if (l.tipo === "entrada") outrasReceitas += Number(l.valor);
   }
 
+  const despesasPorGrupo = { administrativas: 0, comerciais: 0, deducoes: 0, impostosLucro: 0, outras: 0 };
+  for (const [cat, v] of Object.entries(despesasPorCategoria)) despesasPorGrupo[GRUPOS_DESPESA[cat] || "outras"] += v;
+
   const taxasAvarias = Number(avarias[0].taxas);
   const receitaPloc = t.comissaoAluguel + t.comissaoFrete - t.cuponsAbsorvidos;
   const taxasTransferencia = Number(transf[0].taxas);
@@ -152,6 +168,7 @@ export async function resultado(inicio, fim) {
     taxasTransferencia: r2(taxasTransferencia),
     despesas: r2(despesas),
     despesasPorCategoria: Object.fromEntries(Object.entries(despesasPorCategoria).map(([k, v]) => [k, r2(v)])),
+    despesasPorGrupo: Object.fromEntries(Object.entries(despesasPorGrupo).map(([k, v]) => [k, r2(v)])),
     outrasReceitas: r2(outrasReceitas),
     resultado: r2(resultadoFinal),
     avarias: { quantidade: Number(avarias[0].n), total: r2(avarias[0].total) },

@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Download, Trash2, Plus, Info } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Download, Trash2, Plus, Info, FileText, Receipt } from "lucide-react";
 import { apiJson, formatMoney, getToken } from "../../api.js";
 
 const inputClass = "w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink";
@@ -55,8 +55,9 @@ function Linha({ rotulo, valor, sinal = "", forte, recuo, nota }) {
   );
 }
 
-function Lancamentos({ periodo, onMudou }) {
+function Lancamentos({ periodo, onMudou, pedido }) {
   const [dados, setDados] = useState({ categorias: {}, lancamentos: [] });
+  const formRef = useRef(null);
   const [form, setForm] = useState({ data: hojeSP(), tipo: "transferencia", conta: "mercadopago", contaDestino: "asaas", categoria: "Transferência entre contas", descricao: "", valor: "" });
   const [erro, setErro] = useState("");
   const update = (c, v) => setForm((f) => ({ ...f, [c]: v }));
@@ -69,6 +70,14 @@ function Lancamentos({ periodo, onMudou }) {
   function trocarTipo(tipo) {
     setForm((f) => ({ ...f, tipo, categoria: dados.categorias[tipo]?.[0] || "" }));
   }
+
+  // Botão "+ Despesa" do topo: abre o formulário já como despesa.
+  useEffect(() => {
+    if (!pedido || !dados.categorias.saida) return;
+    setForm((f) => ({ ...f, tipo: "saida", conta: "asaas", categoria: dados.categorias.saida[0] }));
+    formRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pedido, dados.categorias.saida]);
 
   async function salvar(e) {
     e.preventDefault();
@@ -97,12 +106,12 @@ function Lancamentos({ periodo, onMudou }) {
         O que acontece fora do PLOC: transferir do Mercado Pago para o Asaas (para pagar os repasses), despesas (Railway,
         SMS, contador, impostos), aportes e retiradas. Sem eles o saldo calculado não bate com o das contas.
       </p>
-      <form onSubmit={salvar} className="bg-surface border border-border rounded-xl p-3 grid grid-cols-2 sm:grid-cols-3 gap-2 mb-3">
+      <form ref={formRef} onSubmit={salvar} className="bg-surface border border-border rounded-xl p-3 grid grid-cols-2 sm:grid-cols-3 gap-2 mb-3">
         <label className="text-xs font-semibold text-ink">
           Tipo
           <select className={inputClass} value={form.tipo} onChange={(e) => trocarTipo(e.target.value)}>
-            <option value="transferencia">Transferência</option>
-            <option value="saida">Saída</option>
+            <option value="saida">Despesa / saída</option>
+            <option value="transferencia">Transferência entre contas</option>
             <option value="entrada">Entrada</option>
           </select>
         </label>
@@ -182,11 +191,91 @@ function Lancamentos({ periodo, onMudou }) {
   );
 }
 
+// DRE no formato contábil, num documento à parte pronto pra imprimir / salvar em PDF.
+export function linhasDoDre(r) {
+  const g = r.despesasPorGrupo || {};
+  const receitaBruta = r.comissaoAluguel + r.comissaoFrete;
+  const deducoes = r.cuponsAbsorvidos + (g.deducoes || 0);
+  const receitaLiquida = receitaBruta - deducoes;
+  const custos = r.taxasPagamento + r.taxasTransferencia;
+  const lucroBruto = receitaLiquida - custos;
+  const despesasOperacionais = (g.administrativas || 0) + (g.comerciais || 0);
+  const resultadoOperacional = lucroBruto - despesasOperacionais;
+  const outras = r.outrasReceitas - (g.outras || 0);
+  const antesDosImpostos = resultadoOperacional + outras;
+  const liquido = antesDosImpostos - (g.impostosLucro || 0);
+  return [
+    { rotulo: "RECEITA OPERACIONAL BRUTA", valor: receitaBruta, nivel: 0 },
+    { rotulo: "Comissões de intermediação (aluguéis)", valor: r.comissaoAluguel, nivel: 1 },
+    { rotulo: "Comissões sobre fretes", valor: r.comissaoFrete, nivel: 1 },
+    { rotulo: "(−) DEDUÇÕES DA RECEITA", valor: -deducoes, nivel: 0 },
+    { rotulo: "Descontos concedidos (cupons absorvidos)", valor: -r.cuponsAbsorvidos, nivel: 1 },
+    { rotulo: "Impostos sobre a receita", valor: -(g.deducoes || 0), nivel: 1 },
+    { rotulo: "(=) RECEITA OPERACIONAL LÍQUIDA", valor: receitaLiquida, nivel: 0, total: true },
+    { rotulo: "(−) CUSTOS DOS SERVIÇOS", valor: -custos, nivel: 0 },
+    { rotulo: "Taxas dos meios de pagamento", valor: -r.taxasPagamento, nivel: 1 },
+    { rotulo: "Tarifas das transferências de repasse", valor: -r.taxasTransferencia, nivel: 1 },
+    { rotulo: "(=) LUCRO BRUTO", valor: lucroBruto, nivel: 0, total: true },
+    { rotulo: "(−) DESPESAS OPERACIONAIS", valor: -despesasOperacionais, nivel: 0 },
+    { rotulo: "Despesas administrativas", valor: -(g.administrativas || 0), nivel: 1 },
+    { rotulo: "Despesas comerciais (publicidade e marketing)", valor: -(g.comerciais || 0), nivel: 1 },
+    { rotulo: "(=) RESULTADO OPERACIONAL", valor: resultadoOperacional, nivel: 0, total: true },
+    { rotulo: "(+/−) OUTRAS RECEITAS E DESPESAS", valor: outras, nivel: 0 },
+    { rotulo: "(=) RESULTADO ANTES DOS IMPOSTOS SOBRE O LUCRO", valor: antesDosImpostos, nivel: 0, total: true },
+    { rotulo: "(−) IRPJ e CSLL", valor: -(g.impostosLucro || 0), nivel: 0 },
+    { rotulo: "(=) RESULTADO LÍQUIDO DO PERÍODO", valor: liquido, nivel: 0, total: true, final: true },
+  ];
+}
+
+function abrirDre(dados) {
+  const r = dados.resultado;
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const fmt = (v) => (v < 0 ? `(${formatMoney(-v)})` : formatMoney(v));
+  const linhas = linhasDoDre(r)
+    .map(
+      (l) =>
+        `<tr class="${l.total ? "total" : ""} ${l.final ? "final" : ""}"><td style="padding-left:${l.nivel * 18 + 6}px">${esc(l.rotulo)}</td><td class="v">${fmt(l.valor)}</td></tr>`
+    )
+    .join("");
+  const gerado = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
+  const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>DRE PLOC ${dados.periodo.de} a ${dados.periodo.ate}</title>
+<style>
+  body{font-family:Arial,Helvetica,sans-serif;color:#111827;max-width:760px;margin:32px auto;padding:0 16px}
+  h1{font-size:18px;margin:0}h2{font-size:14px;font-weight:normal;margin:4px 0 20px;color:#475467}
+  table{width:100%;border-collapse:collapse;font-size:13px}td{padding:6px;border-bottom:1px solid #E4E8F0}
+  td.v{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+  tr.total td{font-weight:bold;background:#F4F6FA}tr.final td{font-size:14px;border-top:2px solid #111827}
+  .info{font-size:11px;color:#475467;margin-top:20px;line-height:1.5}
+  button{margin-bottom:16px;padding:8px 16px;font-size:13px;cursor:pointer}
+  @media print{button{display:none}body{margin:0}}
+</style></head><body>
+<button onclick="window.print()">Imprimir / salvar em PDF</button>
+<h1>PLOC — Demonstração do Resultado do Exercício (DRE)</h1>
+<h2>Período: ${dados.periodo.de.split("-").reverse().join("/")} a ${dados.periodo.ate.split("-").reverse().join("/")} · gerado em ${esc(gerado)}</h2>
+<table>${linhas}</table>
+<div class="info">
+  Informativo (não compõe a receita da PLOC): volume transacionado de ${formatMoney(r.totalCobrado)} em ${r.pedidos} pedido(s);
+  parte repassada aos fornecedores ${formatMoney(r.repasseFornecedores)} e a quem fez as entregas ${formatMoney(r.freteRepassado)}.
+  ${r.estornos.quantidade ? `Estornos: ${formatMoney(r.estornos.total)} (${r.estornos.quantidade}), fora da receita.` : ""}
+  ${r.pagamentosSemTaxaInformada ? `Atenção: ${r.pagamentosSemTaxaInformada} pagamento(s) sem a taxa informada pelo provedor — taxas podem estar subestimadas.` : ""}<br>
+  Regime de competência gerencial: receitas pelos pedidos pagos no período; despesas pelos lançamentos do período.
+  Valores entre parênteses são negativos. Documento gerencial — confira com o seu contador.
+</div></body></html>`;
+  const janela = window.open("", "_blank");
+  if (!janela) {
+    alert("Permita pop-ups deste site para abrir o DRE.");
+    return;
+  }
+  janela.document.write(html);
+  janela.document.close();
+}
+
 export default function AdminFinancePage() {
   const [periodo, setPeriodo] = useState(() => atalhos()[0]);
   const [dados, setDados] = useState(null);
   const [erro, setErro] = useState("");
   const [baixando, setBaixando] = useState(false);
+  const [pedidoDespesa, setPedidoDespesa] = useState(0);
 
   function carregar() {
     setErro("");
@@ -244,6 +333,19 @@ export default function AdminFinancePage() {
             até
             <input type="date" className={inputClass} value={periodo.ate} onChange={(e) => setPeriodo((p) => ({ ...p, ate: e.target.value }))} />
           </label>
+          <button
+            onClick={() => setPedidoDespesa((n) => n + 1)}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg bg-accent text-white"
+          >
+            <Receipt size={14} /> + Despesa
+          </button>
+          <button
+            onClick={() => dados && abrirDre(dados)}
+            disabled={!dados}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg bg-brand text-white disabled:opacity-50"
+          >
+            <FileText size={14} /> Gerar DRE
+          </button>
           <button
             onClick={baixarCsv}
             disabled={baixando}
@@ -433,7 +535,7 @@ export default function AdminFinancePage() {
             </div>
           </div>
 
-          <Lancamentos periodo={periodo} onMudou={carregar} />
+          <Lancamentos periodo={periodo} onMudou={carregar} pedido={pedidoDespesa} />
         </>
       )}
     </div>
