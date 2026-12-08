@@ -3,6 +3,8 @@ import { Download, Trash2, Plus, Info, FileText, Receipt } from "lucide-react";
 import { apiJson, formatMoney, getToken } from "../../api.js";
 
 const inputClass = "w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink";
+// Campo de data do filtro: largura própria (com w-full ele encolhia e os botões ficavam por cima).
+const dateClass = "w-[9.5rem] rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink";
 const NOMES_CONTA = { mercadopago: "Mercado Pago", asaas: "Asaas", outra: "Outra / por fora" };
 const NOMES_PROVEDOR = { mercadopago: "Mercado Pago", asaas: "Asaas", simulado: "Simulado" };
 
@@ -325,13 +327,13 @@ export default function AdminFinancePage() {
               {a.rotulo}
             </button>
           ))}
-          <label className="text-xs text-ink-muted">
+          <label className="flex shrink-0 flex-col gap-1 text-xs text-ink-muted">
             de
-            <input type="date" className={inputClass} value={periodo.de} onChange={(e) => setPeriodo((p) => ({ ...p, de: e.target.value }))} />
+            <input type="date" className={dateClass} value={periodo.de} onChange={(e) => setPeriodo((p) => ({ ...p, de: e.target.value }))} />
           </label>
-          <label className="text-xs text-ink-muted">
+          <label className="flex shrink-0 flex-col gap-1 text-xs text-ink-muted">
             até
-            <input type="date" className={inputClass} value={periodo.ate} onChange={(e) => setPeriodo((p) => ({ ...p, ate: e.target.value }))} />
+            <input type="date" className={dateClass} value={periodo.ate} onChange={(e) => setPeriodo((p) => ({ ...p, ate: e.target.value }))} />
           </label>
           <button
             onClick={() => setPedidoDespesa((n) => n + 1)}
