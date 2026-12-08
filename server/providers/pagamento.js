@@ -35,7 +35,7 @@ export function regraDoProvedor({ metodo, valor, cortes, disponiveis, cpfValido 
 
 export async function cortesAtuais() {
   const { rows } = await pool.query(`SELECT asaas_pix_a_partir_de, asaas_cartao_a_partir_de FROM configuracoes WHERE id = 1`);
-  return { pix: Number(rows[0]?.asaas_pix_a_partir_de ?? 160), cartao: Number(rows[0]?.asaas_cartao_a_partir_de ?? 0) };
+  return { pix: Number(rows[0]?.asaas_pix_a_partir_de ?? 160), cartao: Number(rows[0]?.asaas_cartao_a_partir_de ?? 50) };
 }
 
 export async function escolherProvedor({ metodo, valorCentavos, cpfValido, permiteLinkCartao }) {

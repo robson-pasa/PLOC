@@ -19,7 +19,7 @@ function rowToConfig(r) {
     freteComissaoPercentual: Number(r.frete_comissao_percentual ?? 15),
     veiculosCapacidade: capacidadesDaConfig(r),
     asaasPixAPartirDe: Number(r.asaas_pix_a_partir_de ?? 160),
-    asaasCartaoAPartirDe: Number(r.asaas_cartao_a_partir_de ?? 0),
+    asaasCartaoAPartirDe: Number(r.asaas_cartao_a_partir_de ?? 50),
   };
 }
 
