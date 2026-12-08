@@ -381,6 +381,30 @@ export async function initDb() {
   // % da PLOC sobre o frete; o resto vai pra quem entregou. Capacidade de cada veículo (kg e m³).
   await pool.query(`ALTER TABLE configuracoes ADD COLUMN IF NOT EXISTS frete_comissao_percentual NUMERIC(5,2) NOT NULL DEFAULT 15;`);
   await pool.query(`ALTER TABLE configuracoes ADD COLUMN IF NOT EXISTS veiculos_capacidade JSONB;`);
+  // ---------- Financeiro (ver financeiro.js) ----------
+  // Valor que de fato entrou (depois da taxa do provedor) e quando fica disponível.
+  await pool.query(`ALTER TABLE pagamentos ADD COLUMN IF NOT EXISTS aprovado_em BIGINT;`);
+  await pool.query(`ALTER TABLE pagamentos ADD COLUMN IF NOT EXISTS valor_liquido NUMERIC(10,2);`);
+  await pool.query(`ALTER TABLE pagamentos ADD COLUMN IF NOT EXISTS liberacao_em BIGINT;`);
+  await pool.query(`UPDATE pagamentos SET aprovado_em = updated_at WHERE status IN ('aprovado','estornado') AND aprovado_em IS NULL;`);
+  // Taxa cobrada pelo provedor na transferência do repasse.
+  await pool.query(`ALTER TABLE repasses ADD COLUMN IF NOT EXISTS taxa_valor NUMERIC(10,2);`);
+  // Movimentos fora do PLOC: transferência entre contas, despesas, aportes, retiradas.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS lancamentos (
+      id SERIAL PRIMARY KEY,
+      data BIGINT NOT NULL,
+      tipo TEXT NOT NULL CHECK (tipo IN ('entrada','saida','transferencia')),
+      conta TEXT NOT NULL CHECK (conta IN ('mercadopago','asaas','outra')),
+      conta_destino TEXT CHECK (conta_destino IN ('mercadopago','asaas','outra')),
+      categoria TEXT NOT NULL,
+      descricao TEXT,
+      valor NUMERIC(12,2) NOT NULL CHECK (valor > 0),
+      created_at BIGINT NOT NULL
+    );
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_lancamentos_data ON lancamentos (data);`);
+
   // Recebimento: a partir destes valores (R$) a cobrança vai pelo Asaas; abaixo, Mercado Pago.
   await pool.query(`ALTER TABLE configuracoes ADD COLUMN IF NOT EXISTS asaas_pix_a_partir_de NUMERIC(10,2) NOT NULL DEFAULT 160;`);
   await pool.query(`ALTER TABLE configuracoes ADD COLUMN IF NOT EXISTS asaas_cartao_a_partir_de NUMERIC(10,2) NOT NULL DEFAULT 50;`);

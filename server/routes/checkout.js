@@ -4,7 +4,12 @@ import { requireCliente, usuarioOpcional } from "../auth.js";
 import { calcularFrete, geocodificarEndereco, distanciaExcedeRaio } from "../frete.js";
 import { montarContratoDoItem, SQL_PRODUTO_CONTRATO } from "../contrato.js";
 import * as pagamento from "../providers/pagamento.js";
-import { aplicarStatusPagamento, buscarPagamentoPorProviderPaymentId, reconsultarPagamento } from "../pagamentoStatus.js";
+import {
+  aplicarStatusPagamento,
+  buscarPagamentoPorProviderPaymentId,
+  reconsultarPagamento,
+  atualizarDetalhesFinanceiros,
+} from "../pagamentoStatus.js";
 import { cpfCnpjValido } from "./vendedores.js";
 import { avisoAutenticado } from "../providers/asaas.js";
 import { criarOfertaDeEntrega } from "../entregas.js";
@@ -329,6 +334,9 @@ router.post("/", requireCliente, async (req, res) => {
 
     await client.query("COMMIT");
     if (cobranca.status === "aprovado") {
+      // Cartão aprovado na hora: registra a aprovação e busca o valor líquido.
+      await pool.query(`UPDATE pagamentos SET aprovado_em = $2 WHERE id = $1`, [pagamentoRows[0].id, Date.now()]);
+      atualizarDetalhesFinanceiros(pagamentoRows[0].id).catch(() => {});
       criarOfertaDeEntrega(pedidoId).catch((err) => console.error(`Falha ao ofertar a entrega do pedido ${pedidoId}:`, err.message));
     }
 

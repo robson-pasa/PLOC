@@ -112,6 +112,7 @@ export async function consultarTransferencia(transferId) {
     status: statusDoRepasse(data.status),
     motivo: data.failReason || (data.status === "CANCELLED" ? "transferência cancelada" : null),
     comprovanteUrl: data.transactionReceiptUrl || null,
+    taxa: data.transferFee != null ? Number(data.transferFee) : null,
   };
 }
 

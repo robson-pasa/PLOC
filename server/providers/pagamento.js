@@ -94,6 +94,11 @@ export async function consultarStatus(providerPaymentId, provedor) {
   return modulo(provedor).consultarStatus(providerPaymentId);
 }
 
+export async function detalhesFinanceiros(providerPaymentId, provedor) {
+  if (provedor === "simulado") return { valorLiquido: null, liberacaoEm: null };
+  return modulo(provedor).detalhesFinanceiros(providerPaymentId);
+}
+
 export async function estornar(providerPaymentId, provedor) {
   if (provedor === "simulado") return { status: "estornado", providerPaymentId };
   return modulo(provedor).estornar(providerPaymentId);

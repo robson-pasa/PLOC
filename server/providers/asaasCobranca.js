@@ -84,6 +84,16 @@ export async function consultarStatus(providerPaymentId) {
   return { status: mapearStatus(data.status), providerPaymentId: String(data.id) };
 }
 
+// Valor que de fato entra (netValue) e a data de crédito na conta (cartão: D+32).
+export async function detalhesFinanceiros(providerPaymentId) {
+  const data = await chamarAsaas(`/payments/${encodeURIComponent(providerPaymentId)}`);
+  const dataCredito = data.creditDate || data.estimatedCreditDate;
+  return {
+    valorLiquido: data.netValue != null ? Number(data.netValue) : null,
+    liberacaoEm: dataCredito ? new Date(`${dataCredito}T12:00:00-03:00`).getTime() : null,
+  };
+}
+
 export async function estornar(providerPaymentId) {
   await chamarAsaas(`/payments/${encodeURIComponent(providerPaymentId)}/refund`, { method: "POST", body: {} });
   return { status: "estornado", providerPaymentId };

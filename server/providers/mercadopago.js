@@ -164,6 +164,20 @@ export async function consultarStatus(providerPaymentId) {
   return { status: mapearStatus(data.status), providerPaymentId: String(data.id) };
 }
 
+// Valor que de fato entra (depois da taxa) e quando fica disponível.
+export async function detalhesFinanceiros(providerPaymentId) {
+  const res = await fetch(`${API_URL}/${providerPaymentId}`, {
+    headers: { Authorization: `Bearer ${accessToken()}` },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw erro(502, mensagemErroMp(data), data);
+  const liquido = data.transaction_details?.net_received_amount;
+  return {
+    valorLiquido: liquido != null ? Number(liquido) : null,
+    liberacaoEm: data.money_release_date ? new Date(data.money_release_date).getTime() : null,
+  };
+}
+
 export async function estornar(providerPaymentId) {
   const res = await fetch(`${API_URL}/${providerPaymentId}/refunds`, {
     method: "POST",

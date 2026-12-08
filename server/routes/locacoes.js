@@ -514,8 +514,9 @@ async function atualizarRepasse(r) {
   const t = await repasse.consultarTransferencia(r.provider_transfer_id);
   if (t.status === "liberado") {
     await pool.query(
-      `UPDATE repasses SET status = 'liberado', liberado_em = $2, erro = NULL WHERE id = $1 AND status = 'processando'`,
-      [r.id, Date.now()]
+      `UPDATE repasses SET status = 'liberado', liberado_em = $2, erro = NULL, taxa_valor = COALESCE($3, taxa_valor)
+       WHERE id = $1 AND status = 'processando'`,
+      [r.id, Date.now(), t.taxa ?? null]
     );
   } else if (t.status === "falhou") {
     await pool.query(

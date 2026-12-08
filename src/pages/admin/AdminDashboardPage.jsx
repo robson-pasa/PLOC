@@ -8,8 +8,10 @@ import AdminDamagesPage from "./AdminDamagesPage.jsx";
 import AdminProductsReviewPage from "./AdminProductsReviewPage.jsx";
 import AdminCouponsPage from "./AdminCouponsPage.jsx";
 import AdminCouriersPage from "./AdminCouriersPage.jsx";
+import AdminFinancePage from "./AdminFinancePage.jsx";
 
 const TABS = [
+  { key: "financeiro", label: "Financeiro" },
   { key: "vendedores", label: "Fornecedores" },
   { key: "produtos", label: "Produtos" },
   { key: "entregadores", label: "Entregadores" },
@@ -51,6 +53,7 @@ export default function AdminDashboardPage() {
         ))}
       </div>
 
+      {tab === "financeiro" && <AdminFinancePage />}
       {tab === "vendedores" && <AdminVendorsPage />}
       {tab === "produtos" && <AdminProductsReviewPage onContagem={setAguardando} />}
       {tab === "categorias" && <AdminCategoriesPage />}
