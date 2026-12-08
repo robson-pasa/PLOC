@@ -32,6 +32,10 @@ export const CATEGORIAS = {
 // Não entram no resultado (movimentam o caixa, mas são do sócio, não do negócio).
 const FORA_DO_RESULTADO = new Set(["Aporte de capital", "Retirada de lucro", "Transferência entre contas"]);
 
+// Pedidos pagos no modo simulado são testes: nem o pagamento nem os repasses
+// deles entram no financeiro (senão o repasse aparece como saída sem entrada).
+const REPASSE_REAL = `NOT EXISTS (SELECT 1 FROM pagamentos ps WHERE ps.pedido_id = r.pedido_id AND ps.provider = 'simulado' AND ps.status IN ('aprovado','estornado'))`;
+
 const r2 = (v) => Math.round(Number(v || 0) * 100) / 100;
 const DIA_MS = 86400000;
 
@@ -63,7 +67,7 @@ export async function resultado(inicio, fim) {
             en.comissao_percentual AS frete_pct_entrega
      FROM pagamentos pg JOIN pedidos pe ON pe.id = pg.pedido_id
      LEFT JOIN entregas en ON en.pedido_id = pe.id
-     WHERE pg.locacao_item_id IS NULL AND pg.status IN ('aprovado','estornado') AND pg.aprovado_em BETWEEN $1 AND $2`,
+     WHERE pg.locacao_item_id IS NULL AND pg.status IN ('aprovado','estornado') AND pg.provider <> 'simulado' AND pg.aprovado_em BETWEEN $1 AND $2`,
     [inicio, fim]
   );
 
@@ -118,17 +122,17 @@ export async function resultado(inicio, fim) {
       const taxa = valor - Number(p.valor_liquido);
       t.taxasPagamento += taxa;
       t.porProvedor[chave].taxas += taxa;
-    } else if (p.provider !== "simulado") t.pagamentosSemTaxaInformada++;
+    } else t.pagamentosSemTaxaInformada++;
   }
 
   // Avarias pagas no período (vão para o fornecedor que reportou o dano).
   const { rows: avarias } = await pool.query(
     `SELECT COALESCE(SUM(valor),0) AS total, COALESCE(SUM(valor - COALESCE(valor_liquido, valor)),0) AS taxas, count(*) AS n
-     FROM pagamentos WHERE locacao_item_id IS NOT NULL AND status = 'aprovado' AND aprovado_em BETWEEN $1 AND $2`,
+     FROM pagamentos WHERE locacao_item_id IS NOT NULL AND status = 'aprovado' AND provider <> 'simulado' AND aprovado_em BETWEEN $1 AND $2`,
     [inicio, fim]
   );
   const { rows: transf } = await pool.query(
-    `SELECT COALESCE(SUM(taxa_valor),0) AS taxas FROM repasses WHERE status = 'liberado' AND liberado_em BETWEEN $1 AND $2`,
+    `SELECT COALESCE(SUM(r.taxa_valor),0) AS taxas FROM repasses r WHERE r.status = 'liberado' AND r.liberado_em BETWEEN $1 AND $2 AND ${REPASSE_REAL}`,
     [inicio, fim]
   );
   const { rows: lanc } = await pool.query(`SELECT tipo, categoria, valor FROM lancamentos WHERE data BETWEEN $1 AND $2`, [inicio, fim]);
@@ -214,7 +218,7 @@ async function movimentos(ate) {
     `SELECT r.id, r.pedido_id, r.valor, r.taxa_valor, r.liberado_em, r.tipo, r.provider_transfer_id,
             COALESCE(v.nome_fantasia, e.nome) AS nome
      FROM repasses r LEFT JOIN vendedores v ON v.id = r.vendedor_id LEFT JOIN entregadores e ON e.id = r.entregador_id
-     WHERE r.status = 'liberado' AND r.liberado_em <= $1`,
+     WHERE r.status = 'liberado' AND r.liberado_em <= $1 AND ${REPASSE_REAL}`,
     [ate]
   );
   for (const r of reps) {
@@ -256,9 +260,9 @@ export async function contas() {
     [agora]
   );
   const { rows: aPagar } = await pool.query(
-    `SELECT CASE WHEN entregador_id IS NOT NULL THEN 'entregadores' ELSE 'fornecedores' END AS para,
-            COALESCE(SUM(valor),0) AS total, count(*) AS n
-     FROM repasses WHERE status IN ('pendente','processando','falhou') GROUP BY 1`
+    `SELECT CASE WHEN r.entregador_id IS NOT NULL THEN 'entregadores' ELSE 'fornecedores' END AS para,
+            COALESCE(SUM(r.valor),0) AS total, count(*) AS n
+     FROM repasses r WHERE r.status IN ('pendente','processando','falhou') AND ${REPASSE_REAL} GROUP BY 1`
   );
   return {
     saldoCalculado: Object.fromEntries(Object.entries(saldo).map(([k, v]) => [k, r2(v)])),
