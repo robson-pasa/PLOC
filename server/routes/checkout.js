@@ -4,7 +4,9 @@ import { requireCliente, usuarioOpcional } from "../auth.js";
 import { calcularFrete, geocodificarEndereco, distanciaExcedeRaio } from "../frete.js";
 import { montarContratoDoItem, SQL_PRODUTO_CONTRATO } from "../contrato.js";
 import * as pagamento from "../providers/pagamento.js";
-import { aplicarStatusPagamento, buscarPagamentoPorProviderPaymentId } from "../pagamentoStatus.js";
+import { aplicarStatusPagamento, buscarPagamentoPorProviderPaymentId, reconsultarPagamento } from "../pagamentoStatus.js";
+import { cpfCnpjValido } from "./vendedores.js";
+import { avisoAutenticado } from "../providers/asaas.js";
 import { criarOfertaDeEntrega } from "../entregas.js";
 import { webhookAssinadoCorretamente } from "../providers/mercadopago.js";
 import {
@@ -55,6 +57,9 @@ router.post("/", requireCliente, async (req, res) => {
   }
   if (!clienteNomeCompleto || !clienteCpf) {
     return res.status(400).json({ error: "Preencha nome completo e CPF/CNPJ para o contrato." });
+  }
+  if (!cpfCnpjValido(clienteCpf)) {
+    return res.status(400).json({ error: "CPF/CNPJ inválido — confira os números." });
   }
   if (!clienteEndereco || !String(clienteEndereco).trim()) {
     return res.status(400).json({ error: "Preencha seu endereço para o contrato." });
@@ -275,36 +280,35 @@ router.post("/", requireCliente, async (req, res) => {
       );
     }
 
-    let cobranca;
-    if (formaPagamento === "pix") {
-      cobranca = await pagamento.criarCobrancaPix({
-        pedidoId,
-        valorCentavos: Math.round(valorTotal * 100),
-        descricao: `Locação #${pedidoId}`,
-        referenciaExterna: String(pedidoId),
-        contaRecebedor: { tipo: "pix_key" },
-        clienteEmail,
-        clienteNomeCompleto,
-        clienteCpf,
-      });
-    } else {
-      cobranca = await pagamento.criarCobrancaCartao({
-        pedidoId,
-        valorCentavos: Math.round(valorTotal * 100),
-        dadosCartao,
-        parcelas: 1,
-        referenciaExterna: String(pedidoId),
-        contaRecebedor: { tipo: "pix_key" },
-        descricao: `Locação #${pedidoId}`,
-      });
+    // Provedor mais barato pra este pagamento (cortes no admin); o front mostra o formulário pela mesma regra.
+    const provedor = await pagamento.escolherProvedor({
+      metodo: formaPagamento === "pix" ? "pix" : "cartao",
+      valorCentavos: Math.round(valorTotal * 100),
+    });
+    if (formaPagamento === "cartao" && provedor === "mercadopago" && !dadosCartao?.token) {
+      throw httpError(409, "A forma de pagamento com cartão mudou — atualize a página e tente de novo.");
     }
+    const dadosCobranca = {
+      pedidoId,
+      valorCentavos: Math.round(valorTotal * 100),
+      descricao: `Locação #${pedidoId}`,
+      referenciaExterna: String(pedidoId),
+      clienteEmail,
+      clienteNomeCompleto,
+      clienteCpf,
+      clienteTelefone: cliente.telefone,
+    };
+    const cobranca =
+      formaPagamento === "pix"
+        ? await pagamento.criarCobrancaPix(dadosCobranca, provedor)
+        : await pagamento.criarCobrancaCartao({ ...dadosCobranca, dadosCartao, parcelas: 1 }, provedor);
 
     const { rows: pagamentoRows } = await client.query(
       `INSERT INTO pagamentos (pedido_id, provider, metodo, provider_payment_id, status, valor, qr_code_texto, payload_bruto, created_at, updated_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) RETURNING id`,
       [
         pedidoId,
-        pagamento.nomeProvider(),
+        provedor,
         formaPagamento,
         cobranca.providerPaymentId,
         cobranca.status,
@@ -340,6 +344,8 @@ router.post("/", requireCliente, async (req, res) => {
       status: cobranca.status,
       qrCodeBase64: cobranca.qrCodeBase64 || null,
       qrCodeTexto: cobranca.qrCodeTexto || null,
+      linkPagamento: cobranca.linkPagamento || null,
+      provedor,
       expiraEm: cobranca.expiraEm || null,
     });
   } catch (err) {
@@ -495,7 +501,7 @@ router.post("/pagamentos/:id/simular-aprovacao", requireCliente, async (req, res
 // a operadora na hora se ainda estiver pendente, sem depender só do webhook chegar a tempo.
 router.get("/pagamentos/:id/status", requireCliente, async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT pg.id, pg.pedido_id, pg.status, pg.provider_payment_id FROM pagamentos pg
+    `SELECT pg.id, pg.pedido_id, pg.status, pg.provider_payment_id, pg.provider FROM pagamentos pg
      JOIN pedidos pe ON pe.id = pg.pedido_id
      WHERE pg.id = $1 AND pe.cliente_id = $2`,
     [req.params.id, req.user.id]
@@ -504,9 +510,9 @@ router.get("/pagamentos/:id/status", requireCliente, async (req, res) => {
   const registro = rows[0];
 
   let statusAtual = registro.status;
-  if (statusAtual === "pendente" && pagamento.nomeProvider() !== "simulado") {
+  if (statusAtual === "pendente" && registro.provider !== "simulado") {
     try {
-      const consulta = await pagamento.consultarStatus(registro.provider_payment_id);
+      const consulta = await pagamento.consultarStatus(registro.provider_payment_id, registro.provider);
       if (consulta.status !== statusAtual) {
         await aplicarStatusPagamento(registro.id, consulta.status);
         statusAtual = consulta.status;
@@ -534,13 +540,24 @@ router.post("/webhook/mercadopago", async (req, res) => {
       return res.status(401).end();
     }
 
-    const consulta = await pagamento.consultarStatus(paymentId);
     const registro = await buscarPagamentoPorProviderPaymentId(paymentId);
-    if (registro) await aplicarStatusPagamento(registro.id, consulta.status);
+    if (registro) {
+      const consulta = await pagamento.consultarStatus(paymentId, "mercadopago");
+      await aplicarStatusPagamento(registro.id, consulta.status);
+    }
   } catch (err) {
     console.error("Falha ao processar webhook do Mercado Pago:", err.message);
   }
   res.status(200).end();
+});
+
+// Aviso de pagamento do Asaas (eventos PAYMENT_*), com o token ASAAS_WEBHOOK_TOKEN.
+// O aviso das transferências (/api/locacoes/webhook/asaas) também aceita estes eventos.
+router.post("/webhook/asaas", async (req, res) => {
+  if (!avisoAutenticado(req.get("asaas-access-token"))) return res.status(401).end();
+  res.status(200).end();
+  const id = req.body?.payment?.id;
+  if (id) reconsultarPagamento(id, "asaas").catch((err) => console.error("Falha no aviso de pagamento do Asaas:", err.message));
 });
 
 export default router;

@@ -2,6 +2,7 @@ import { Router } from "express";
 import { pool } from "../db.js";
 import { requireAdmin } from "../auth.js";
 import { capacidadesDaConfig, VEICULOS } from "../entregas.js";
+import { provedoresDisponiveis } from "../providers/pagamento.js";
 
 const router = Router();
 
@@ -17,6 +18,8 @@ function rowToConfig(r) {
     plataformaEndereco: r.plataforma_endereco || "",
     freteComissaoPercentual: Number(r.frete_comissao_percentual ?? 15),
     veiculosCapacidade: capacidadesDaConfig(r),
+    asaasPixAPartirDe: Number(r.asaas_pix_a_partir_de ?? 160),
+    asaasCartaoAPartirDe: Number(r.asaas_cartao_a_partir_de ?? 0),
   };
 }
 
@@ -38,7 +41,12 @@ router.get("/publicas", async (req, res) => {
       endereco: c.plataformaEndereco,
     },
     paymentProvider,
-    mercadoPagoPublicKey: paymentProvider === "mercadopago" ? process.env.MERCADOPAGO_PUBLIC_KEY || "" : "",
+    mercadoPagoPublicKey: paymentProvider === "simulado" ? "" : process.env.MERCADOPAGO_PUBLIC_KEY || "",
+    // Mesma regra do servidor (pagamento.js), pro checkout mostrar o formulário certo de cartão.
+    recebimento: {
+      cortes: { pix: c.asaasPixAPartirDe, cartao: c.asaasCartaoAPartirDe },
+      disponiveis: provedoresDisponiveis(),
+    },
   });
 });
 
@@ -53,6 +61,8 @@ router.patch("/", requireAdmin, async (req, res) => {
     plataformaCnpj: "plataforma_cnpj",
     plataformaEndereco: "plataforma_endereco",
     freteComissaoPercentual: "frete_comissao_percentual",
+    asaasPixAPartirDe: "asaas_pix_a_partir_de",
+    asaasCartaoAPartirDe: "asaas_cartao_a_partir_de",
   };
   const sets = [];
   const params = [];

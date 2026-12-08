@@ -381,6 +381,9 @@ export async function initDb() {
   // % da PLOC sobre o frete; o resto vai pra quem entregou. Capacidade de cada veículo (kg e m³).
   await pool.query(`ALTER TABLE configuracoes ADD COLUMN IF NOT EXISTS frete_comissao_percentual NUMERIC(5,2) NOT NULL DEFAULT 15;`);
   await pool.query(`ALTER TABLE configuracoes ADD COLUMN IF NOT EXISTS veiculos_capacidade JSONB;`);
+  // Recebimento: a partir destes valores (R$) a cobrança vai pelo Asaas; abaixo, Mercado Pago.
+  await pool.query(`ALTER TABLE configuracoes ADD COLUMN IF NOT EXISTS asaas_pix_a_partir_de NUMERIC(10,2) NOT NULL DEFAULT 160;`);
+  await pool.query(`ALTER TABLE configuracoes ADD COLUMN IF NOT EXISTS asaas_cartao_a_partir_de NUMERIC(10,2) NOT NULL DEFAULT 0;`);
   // Repasse também pra entregador (frete), e de que é o repasse.
   await pool.query(`ALTER TABLE repasses ALTER COLUMN vendedor_id DROP NOT NULL;`);
   await pool.query(`ALTER TABLE repasses ADD COLUMN IF NOT EXISTS entregador_id INTEGER REFERENCES entregadores(id);`);

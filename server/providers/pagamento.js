@@ -1,10 +1,54 @@
 import crypto from "crypto";
 import QRCode from "qrcode";
 import * as mercadopago from "./mercadopago.js";
+import * as asaasCobranca from "./asaasCobranca.js";
+import { pool } from "../db.js";
 
-// Interface trocável: quando PAYMENT_PROVIDER=mercadopago existir de verdade,
-// basta criar um mercadopago.js com a mesma assinatura e trocar aqui.
-const PROVIDER = process.env.PAYMENT_PROVIDER || "simulado";
+// Recebimento dos clientes. PAYMENT_PROVIDER=simulado: tudo simulado (testes).
+// Senão o PLOC escolhe, a cada cobrança, o mais barato pelos cortes do admin
+// (configuracoes.asaas_pix_a_partir_de / asaas_cartao_a_partir_de): a partir
+// do corte vai pelo Asaas (taxa fixa no PIX), abaixo pelo Mercado Pago (%).
+// Cada pagamento guarda o provedor usado (pagamentos.provider) — consulta de
+// status e estorno vão sempre ao provedor daquele pagamento.
+const MODO = process.env.PAYMENT_PROVIDER || "simulado";
+
+export function nomeProvider() {
+  return MODO;
+}
+
+export function provedoresDisponiveis() {
+  return {
+    mercadopago: !!process.env.MERCADOPAGO_ACCESS_TOKEN,
+    asaas: !!process.env.ASAAS_API_KEY,
+  };
+}
+
+// Regra pura (o front usa a mesma, pra mostrar o formulário certo de cartão).
+export function regraDoProvedor({ metodo, valor, cortes, disponiveis, cpfValido = true, permiteLinkCartao = true }) {
+  if (!disponiveis.asaas) return "mercadopago";
+  // Asaas exige CPF/CNPJ válido; cartão no Asaas é por link (fora do PLOC).
+  const podeAsaas = cpfValido && (metodo === "pix" || permiteLinkCartao);
+  const corte = metodo === "pix" ? cortes.pix : cortes.cartao;
+  if (podeAsaas && (Number(valor) >= Number(corte) || !disponiveis.mercadopago)) return "asaas";
+  return disponiveis.mercadopago ? "mercadopago" : "asaas";
+}
+
+export async function cortesAtuais() {
+  const { rows } = await pool.query(`SELECT asaas_pix_a_partir_de, asaas_cartao_a_partir_de FROM configuracoes WHERE id = 1`);
+  return { pix: Number(rows[0]?.asaas_pix_a_partir_de ?? 160), cartao: Number(rows[0]?.asaas_cartao_a_partir_de ?? 0) };
+}
+
+export async function escolherProvedor({ metodo, valorCentavos, cpfValido, permiteLinkCartao }) {
+  if (MODO === "simulado") return "simulado";
+  return regraDoProvedor({
+    metodo,
+    valor: valorCentavos / 100,
+    cortes: await cortesAtuais(),
+    disponiveis: provedoresDisponiveis(),
+    cpfValido,
+    permiteLinkCartao,
+  });
+}
 
 async function criarCobrancaPixSimulada({ pedidoId, valorCentavos, descricao }) {
   const providerPaymentId = `sim_${crypto.randomUUID()}`;
@@ -29,30 +73,28 @@ async function criarCobrancaCartaoSimulada({ dadosCartao }) {
   };
 }
 
-export async function criarCobrancaPix(params) {
-  if (PROVIDER === "simulado") return criarCobrancaPixSimulada(params);
-  if (PROVIDER === "mercadopago") return mercadopago.criarCobrancaPix(params);
-  throw new Error(`Provider de pagamento "${PROVIDER}" ainda não implementado.`);
+function modulo(provedor) {
+  if (provedor === "mercadopago") return mercadopago;
+  if (provedor === "asaas") return asaasCobranca;
+  throw new Error(`Provedor de pagamento "${provedor}" desconhecido.`);
 }
 
-export async function criarCobrancaCartao(params) {
-  if (PROVIDER === "simulado") return criarCobrancaCartaoSimulada(params);
-  if (PROVIDER === "mercadopago") return mercadopago.criarCobrancaCartao(params);
-  throw new Error(`Provider de pagamento "${PROVIDER}" ainda não implementado.`);
+export async function criarCobrancaPix(params, provedor) {
+  if (provedor === "simulado") return criarCobrancaPixSimulada(params);
+  return modulo(provedor).criarCobrancaPix(params);
 }
 
-export async function consultarStatus(providerPaymentId) {
-  if (PROVIDER === "simulado") return { status: "pendente", providerPaymentId };
-  if (PROVIDER === "mercadopago") return mercadopago.consultarStatus(providerPaymentId);
-  throw new Error(`Provider de pagamento "${PROVIDER}" ainda não implementado.`);
+export async function criarCobrancaCartao(params, provedor) {
+  if (provedor === "simulado") return criarCobrancaCartaoSimulada(params);
+  return modulo(provedor).criarCobrancaCartao(params);
 }
 
-export async function estornar(providerPaymentId) {
-  if (PROVIDER === "simulado") return { status: "estornado", providerPaymentId };
-  if (PROVIDER === "mercadopago") return mercadopago.estornar(providerPaymentId);
-  throw new Error(`Provider de pagamento "${PROVIDER}" ainda não implementado.`);
+export async function consultarStatus(providerPaymentId, provedor) {
+  if (provedor === "simulado") return { status: "pendente", providerPaymentId };
+  return modulo(provedor).consultarStatus(providerPaymentId);
 }
 
-export function nomeProvider() {
-  return PROVIDER;
+export async function estornar(providerPaymentId, provedor) {
+  if (provedor === "simulado") return { status: "estornado", providerPaymentId };
+  return modulo(provedor).estornar(providerPaymentId);
 }

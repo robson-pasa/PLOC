@@ -4,7 +4,8 @@ import { pool } from "../db.js";
 import { requireCliente, requireVendedor, requireAdmin } from "../auth.js";
 import { salvarArquivo } from "../storage/index.js";
 import * as pagamento from "../providers/pagamento.js";
-import { aplicarStatusPagamento } from "../pagamentoStatus.js";
+import { aplicarStatusPagamento, reconsultarPagamento } from "../pagamentoStatus.js";
+import { cpfCnpjValido } from "./vendedores.js";
 import * as repasse from "../providers/repasse.js";
 import * as asaas from "../providers/asaas.js";
 import { titularEhSocioDoCnpj } from "../cnpj.js";
@@ -205,25 +206,29 @@ router.post("/:id/pagar-dano", requireCliente, async (req, res) => {
   }
   const item = rows[0];
 
+  // Avaria: PIX pode ir pelo Asaas (QR Code no PLOC); cartão fica no formulário do Mercado Pago.
+  const provedor = await pagamento.escolherProvedor({
+    metodo: formaPagamento === "pix" ? "pix" : "cartao",
+    valorCentavos: Math.round(Number(item.dano_valor) * 100),
+    cpfValido: cpfCnpjValido(item.cliente_cpf),
+    permiteLinkCartao: false,
+  });
+  const dadosCobranca = {
+    pedidoId: item.pedido_id,
+    valorCentavos: Math.round(Number(item.dano_valor) * 100),
+    descricao: `Cobrança de avaria — locação #${item.id}`,
+    referenciaExterna: `dano-${item.id}`,
+    clienteNomeCompleto: item.cliente_nome_completo,
+    clienteCpf: item.cliente_cpf,
+  };
   let cobranca;
-  if (formaPagamento === "pix") {
-    cobranca = await pagamento.criarCobrancaPix({
-      pedidoId: item.pedido_id,
-      valorCentavos: Math.round(Number(item.dano_valor) * 100),
-      descricao: `Cobrança de avaria — locação #${item.id}`,
-      referenciaExterna: `dano-${item.id}`,
-      clienteNomeCompleto: item.cliente_nome_completo,
-      clienteCpf: item.cliente_cpf,
-    });
-  } else {
-    cobranca = await pagamento.criarCobrancaCartao({
-      pedidoId: item.pedido_id,
-      valorCentavos: Math.round(Number(item.dano_valor) * 100),
-      dadosCartao,
-      parcelas: 1,
-      referenciaExterna: `dano-${item.id}`,
-      descricao: `Cobrança de avaria — locação #${item.id}`,
-    });
+  try {
+    cobranca =
+      formaPagamento === "pix"
+        ? await pagamento.criarCobrancaPix(dadosCobranca, provedor)
+        : await pagamento.criarCobrancaCartao({ ...dadosCobranca, dadosCartao, parcelas: 1 }, provedor);
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: err.message || "Não foi possível gerar a cobrança." });
   }
 
   const now = Date.now();
@@ -233,7 +238,7 @@ router.post("/:id/pagar-dano", requireCliente, async (req, res) => {
     [
       item.pedido_id,
       item.id,
-      pagamento.nomeProvider(),
+      provedor,
       formaPagamento,
       cobranca.providerPaymentId,
       cobranca.status,
@@ -279,7 +284,7 @@ router.post("/danos-pagamentos/:id/simular-aprovacao", requireCliente, async (re
 
 router.get("/danos-pagamentos/:id/status", requireCliente, async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT pg.id, pg.locacao_item_id, pg.status, pg.provider_payment_id, li.dano_status
+    `SELECT pg.id, pg.locacao_item_id, pg.status, pg.provider_payment_id, pg.provider, li.dano_status
      FROM pagamentos pg
      JOIN locacao_itens li ON li.id = pg.locacao_item_id
      JOIN pedidos pe ON pe.id = li.pedido_id
@@ -290,9 +295,9 @@ router.get("/danos-pagamentos/:id/status", requireCliente, async (req, res) => {
   const registro = rows[0];
 
   let danoStatus = registro.dano_status;
-  if (registro.status === "pendente" && pagamento.nomeProvider() !== "simulado") {
+  if (registro.status === "pendente" && registro.provider !== "simulado") {
     try {
-      const consulta = await pagamento.consultarStatus(registro.provider_payment_id);
+      const consulta = await pagamento.consultarStatus(registro.provider_payment_id, registro.provider);
       if (consulta.status !== registro.status) {
         await aplicarStatusPagamento(registro.id, consulta.status);
         if (consulta.status === "aprovado") danoStatus = "pago";
@@ -575,7 +580,8 @@ router.post("/webhook/asaas", async (req, res) => {
   }
   res.status(200).end();
   try {
-    await atualizarPorIdDaTransferencia(req.body?.transfer?.id);
+    if (req.body?.payment?.id) await reconsultarPagamento(req.body.payment.id, "asaas"); // PAYMENT_*
+    else await atualizarPorIdDaTransferencia(req.body?.transfer?.id); // TRANSFER_*
   } catch (err) {
     console.error("Falha ao processar aviso do Asaas:", err.message);
   }

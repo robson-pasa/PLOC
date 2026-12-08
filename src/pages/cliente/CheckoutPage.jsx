@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, Clock, TicketPercent, X } from "lucide-react";
-import { apiJson, postJson, formatMoney, setToken, decodeToken, formatarPrevisaoDespacho } from "../../api.js";
+import { apiJson, postJson, formatMoney, setToken, decodeToken, formatarPrevisaoDespacho, provedorDoPagamento } from "../../api.js";
 import ContractAcceptBox from "../../components/ContractAcceptBox.jsx";
 import AddressAutocomplete from "../../components/AddressAutocomplete.jsx";
 import OtpInput from "../../components/OtpInput.jsx";
@@ -148,6 +148,8 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
   const totalFrete = frete?.valorFreteTotal || 0;
   const desconto = cupom?.desconto || 0;
   const totalGeral = Math.round((totalProdutos - desconto + totalFrete) * 100) / 100;
+  // Cartão pelo Asaas = pagamento na página segura do Asaas (sem formulário aqui).
+  const cartaoPeloAsaas = formaPagamento === "cartao" && provedorDoPagamento(config, "cartao", totalGeral) === "asaas";
 
   async function conferirCupom(codigo) {
     return postJson("/checkout/cupom", {
@@ -483,7 +485,13 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
             Cartão de crédito
           </button>
         </div>
-        {formaPagamento === "cartao" && (
+        {cartaoPeloAsaas && (
+          <p className="text-sm text-ink-muted bg-surface border border-border rounded-lg p-3">
+            Ao tocar em <b>Pagar</b>, abrimos a página segura do Asaas para você digitar os dados do cartão. Esta tela confirma
+            sozinha quando o pagamento for aprovado.
+          </p>
+        )}
+        {formaPagamento === "cartao" && !cartaoPeloAsaas && (
           <CartaoMercadoPago
             key={Math.round(totalGeral * 100)}
             publicKey={config?.mercadoPagoPublicKey || ""}
@@ -538,7 +546,7 @@ export default function CheckoutPage({ carrinho, auth, onLoggedInCliente, onChec
 
       {erro && <p className="text-sm text-danger">{erro}</p>}
 
-      {formaPagamento === "pix" ? (
+      {formaPagamento === "pix" || cartaoPeloAsaas ? (
         <button
           onClick={() => finalizar()}
           disabled={loading}

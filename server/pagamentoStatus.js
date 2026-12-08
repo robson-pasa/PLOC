@@ -40,6 +40,18 @@ export async function aplicarStatusPagamento(pagamentoId, novoStatus) {
   return pagamento;
 }
 
+// Aviso de um provedor (webhook): não confia no conteúdo, reconsulta o status.
+export async function reconsultarPagamento(providerPaymentId, provedor) {
+  const { rows } = await pool.query(`SELECT id, provider FROM pagamentos WHERE provider_payment_id = $1`, [
+    String(providerPaymentId),
+  ]);
+  const registro = rows[0];
+  if (!registro || (provedor && registro.provider !== provedor)) return null;
+  const { consultarStatus } = await import("./providers/pagamento.js");
+  const consulta = await consultarStatus(providerPaymentId, registro.provider);
+  return aplicarStatusPagamento(registro.id, consulta.status);
+}
+
 export async function buscarPagamentoPorProviderPaymentId(providerPaymentId) {
   const { rows } = await pool.query(`SELECT id FROM pagamentos WHERE provider_payment_id = $1`, [
     String(providerPaymentId),

@@ -180,7 +180,7 @@ export default function App() {
         auth={auth}
         onLoggedInCliente={handleLoggedInCliente}
         onCheckoutComplete={(resultado) => {
-          if (resultado.status === "pendente" && resultado.qrCodeTexto) setPagamentoPendente(resultado);
+          if (resultado.status === "pendente" && (resultado.qrCodeTexto || resultado.linkPagamento)) setPagamentoPendente(resultado);
           setCheckoutResultado(resultado);
           navegar("pagamento");
         }}

@@ -158,6 +158,18 @@ export function setLocalizacao(localizacao) {
   return localizacao;
 }
 
+// Espelha regraDoProvedor (server/providers/pagamento.js): por onde vai a
+// cobrança — decide se o checkout mostra o formulário de cartão do Mercado
+// Pago ou o botão que leva à página do Asaas. O servidor decide de novo.
+export function provedorDoPagamento(config, metodo, valor) {
+  if (!config || config.paymentProvider === "simulado") return "simulado";
+  const { cortes, disponiveis } = config.recebimento || {};
+  if (!disponiveis?.asaas) return "mercadopago";
+  const corte = metodo === "pix" ? cortes.pix : cortes.cartao;
+  if (Number(valor) >= Number(corte) || !disponiveis.mercadopago) return "asaas";
+  return "mercadopago";
+}
+
 // ---------- Pagamento pendente (PIX gerado, esperando o cliente pagar) ----------
 // Fica salvo no aparelho: se a página recarregar (o celular faz isso ao trocar
 // pro app do banco) ou o cliente voltar, o app reabre o mesmo QR Code em vez

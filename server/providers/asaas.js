@@ -33,7 +33,7 @@ function apiKey() {
   return chave;
 }
 
-async function chamarAsaas(path, { method = "GET", body } = {}) {
+export async function chamarAsaas(path, { method = "GET", body } = {}) {
   const res = await fetch(`${API_URL}${path}`, {
     method,
     headers: {
@@ -136,7 +136,18 @@ export async function registrarWebhook(url) {
       apiVersion: 3,
       authToken: token,
       sendType: "SEQUENTIALLY",
-      events: ["TRANSFER_DONE", "TRANSFER_FAILED", "TRANSFER_CANCELLED", "TRANSFER_BLOCKED", "TRANSFER_IN_BANK_PROCESSING"],
+      events: [
+        "TRANSFER_DONE",
+        "TRANSFER_FAILED",
+        "TRANSFER_CANCELLED",
+        "TRANSFER_BLOCKED",
+        "TRANSFER_IN_BANK_PROCESSING",
+        "PAYMENT_RECEIVED",
+        "PAYMENT_CONFIRMED",
+        "PAYMENT_REFUNDED",
+        "PAYMENT_DELETED",
+        "PAYMENT_CHARGEBACK_REQUESTED",
+      ],
     },
   });
   return { id: data.id, url };

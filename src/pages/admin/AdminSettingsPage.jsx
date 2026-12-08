@@ -67,6 +67,23 @@ export default function AdminSettingsPage() {
         ))}
       </div>
 
+      <h2 className="text-lg font-bold text-ink mb-1 mt-8">Recebimento: Mercado Pago ou Asaas</h2>
+      <p className="text-xs text-ink-muted mb-3">
+        O PLOC escolhe sozinho por onde cobrar cada pagamento: a partir destes valores vai pelo Asaas (taxa fixa por PIX;
+        cartão pago na página do Asaas), abaixo pelo Mercado Pago (taxa em %). Use 0 para mandar tudo pelo Asaas.
+      </p>
+      <div className="space-y-3">
+        {[
+          ["asaasPixAPartirDe", "PIX pelo Asaas a partir de (R$)"],
+          ["asaasCartaoAPartirDe", "Cartão pelo Asaas a partir de (R$)"],
+        ].map(([key, label]) => (
+          <label key={key} className="block">
+            <span className="block text-sm font-semibold text-ink mb-1">{label}</span>
+            <input type="number" step="0.01" min="0" className={inputClass} value={config[key] ?? ""} onChange={(e) => update(key, Number(e.target.value))} />
+          </label>
+        ))}
+      </div>
+
       <h2 className="text-lg font-bold text-ink mb-1 mt-8">Capacidade dos veículos de entrega</h2>
       <p className="text-xs text-ink-muted mb-3">
         O pedido vai para o menor veículo que comporta o peso e o volume somados do carrinho — e para todos os maiores.

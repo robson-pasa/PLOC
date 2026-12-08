@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, Loader2 } from "lucide-react";
+import { CheckCircle2, Loader2, CreditCard } from "lucide-react";
 import { apiJson, postJson, formatMoney, limparCarrinho, setPagamentoPendente } from "../../api.js";
 import PixQrDisplay from "../../components/PixQrDisplay.jsx";
 
@@ -34,7 +34,7 @@ export default function PaymentPage({ resultado, onConcluido, onAlterarPedido })
   }
 
   useEffect(() => {
-    if (provider !== "mercadopago" || status === "aprovado" || status === "pago") return;
+    if (!provider || provider === "simulado" || status === "aprovado" || status === "pago") return;
     intervaloRef.current = setInterval(verificarAgora, INTERVALO_POLLING_MS);
     return () => clearInterval(intervaloRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -91,11 +91,26 @@ export default function PaymentPage({ resultado, onConcluido, onAlterarPedido })
       <h1 className="text-xl font-bold text-ink mb-1">Pedido #{resultado.pedidoId}</h1>
       <p className="text-ink-muted text-sm mb-6">Total: {formatMoney(resultado.valorTotal)}</p>
 
-      <PixQrDisplay qrCodeBase64={resultado.qrCodeBase64} qrCodeTexto={resultado.qrCodeTexto} />
+      {resultado.linkPagamento ? (
+        <div className="bg-surface border border-border rounded-xl p-4 text-center space-y-3">
+          <CreditCard className="mx-auto text-accent" size={36} />
+          <p className="text-sm text-ink">Pague com cartão na página segura do Asaas. Depois volte para esta tela.</p>
+          <a
+            href={resultado.linkPagamento}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block w-full bg-accent text-white font-bold py-3 rounded-full"
+          >
+            Pagar com cartão
+          </a>
+        </div>
+      ) : (
+        <PixQrDisplay qrCodeBase64={resultado.qrCodeBase64} qrCodeTexto={resultado.qrCodeTexto} />
+      )}
 
       {erro && <p className="text-sm text-danger mt-3">{erro}</p>}
 
-      {provider === "mercadopago" ? (
+      {provider && provider !== "simulado" ? (
         <>
           <button
             onClick={verificarAgora}
